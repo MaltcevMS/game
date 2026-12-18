@@ -84,7 +84,7 @@
     <button id="joinBtn">Join</button>
     <span id="status" role="status">Offline (Solo Sandbox)</span>
   </div>
-  <canvas id="gameCanvas" width="900" height="600" aria-label="Elemental Arena game"></canvas>
+  <canvas id="gameCanvas" width="900" height="600" aria-label="Elemental Arena game" tabindex="0"></canvas>
   <p class="help">Move with WASD or arrow keys. Aim with your mouse.</p>
 
   <script>
@@ -102,6 +102,7 @@
       const MOVE_SPEED = 240;
       const NETWORK_UPDATE_MS = 50;
       const WORLD_UPDATE_MS = 100;
+      const MOVEMENT_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
       const peerServerHost = new URLSearchParams(window.location.search).get('peerServer')
         || 'maltcevms-elemental-arena-peer.onrender.com';
       const players = new Map();
@@ -216,6 +217,7 @@
           roomCodeDisplay.hidden = false;
           copyBtn.hidden = false;
           setStatus('Hosting (1 player)');
+          canvas.focus();
         });
         peer.on('connection', setupHostConnection);
         peer.on('error', (error) => {
@@ -249,6 +251,7 @@
             players.set(myId, localPlayer);
             send(hostConn, { type: 'ready' });
             setStatus('Joined room');
+            canvas.focus();
           });
           hostConn.on('data', (message) => {
             if (!message || message.type !== 'world' || !Array.isArray(message.players)) return;
@@ -293,11 +296,12 @@
       });
 
       window.addEventListener('keydown', (event) => {
-        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(event.key)) event.preventDefault();
-        keys.add(event.key.toLowerCase());
+        if (MOVEMENT_KEYS.has(event.code)) event.preventDefault();
+        keys.add(event.code);
       });
-      window.addEventListener('keyup', (event) => keys.delete(event.key.toLowerCase()));
+      window.addEventListener('keyup', (event) => keys.delete(event.code));
       window.addEventListener('blur', () => keys.clear());
+      canvas.addEventListener('pointerdown', () => canvas.focus());
       canvas.addEventListener('mousemove', (event) => {
         const bounds = canvas.getBoundingClientRect();
         mouse.x = (event.clientX - bounds.left) * canvas.width / bounds.width;
@@ -307,8 +311,8 @@
       function updatePlayer(deltaSeconds) {
         const player = players.get(myId);
         if (!player) return;
-        const horizontal = Number(keys.has('d') || keys.has('arrowright')) - Number(keys.has('a') || keys.has('arrowleft'));
-        const vertical = Number(keys.has('s') || keys.has('arrowdown')) - Number(keys.has('w') || keys.has('arrowup'));
+        const horizontal = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft'));
+        const vertical = Number(keys.has('KeyS') || keys.has('ArrowDown')) - Number(keys.has('KeyW') || keys.has('ArrowUp'));
         const length = Math.hypot(horizontal, vertical) || 1;
         player.x = Math.max(PLAYER_SIZE / 2, Math.min(canvas.width - PLAYER_SIZE / 2, player.x + horizontal / length * MOVE_SPEED * deltaSeconds));
         player.y = Math.max(PLAYER_SIZE / 2, Math.min(canvas.height - PLAYER_SIZE / 2, player.y + vertical / length * MOVE_SPEED * deltaSeconds));
@@ -325,11 +329,10 @@
 
         ctx.fillStyle = '#e2e8f0';
         ctx.textAlign = 'center';
-        if (player.id === myId) {
-          ctx.font = '700 22px system-ui, sans-serif';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(String(player.hp), player.x, player.y);
-        } else {
+        ctx.font = '700 22px system-ui, sans-serif';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(player.hp), player.x, player.y);
+        if (player.id !== myId) {
           ctx.font = '12px system-ui, sans-serif';
           ctx.textBaseline = 'alphabetic';
           ctx.fillText(player.id.slice(0, 12), player.x, player.y + PLAYER_SIZE / 2 + 16);
