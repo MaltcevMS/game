@@ -318,13 +318,12 @@
         coneRange: 300,
         coneHalfAngle: Math.PI / 6,
         stunDuration: 3000,
-        sweepStartAngle: -Math.PI / 2,
         sweepChargeDuration: 250,
         sweepLength: Math.max(canvas.width / 2, canvas.height / 2),
         sweepDuration: 4000,
         sweepAngularSpeed: Math.PI / 2,
         sweepBeamWidth: 16,
-        snipeTrackDuration: 2000,
+        snipeTrackDuration: 700,
         snipeChargeDuration: 500,
         snipeFireDuration: 450,
         snipeBeamWidth: 22,
@@ -543,6 +542,8 @@
           activeAttack.lockedAngle = boss.activeAttack.lockedAngle;
           activeAttack.lockedPoint = boss.activeAttack.lockedPoint;
           activeAttack.chargeStarted = boss.activeAttack.chargeStarted;
+        } else if (activeAttack?.type === 'sweepLaser') {
+          activeAttack.startAngle = boss.activeAttack.startAngle;
         }
         return {
           type: 'world',
@@ -653,6 +654,10 @@
         };
       }
 
+      function getBossLaserLength(rangeFromCenter) {
+        return Math.max(0, rangeFromCenter - (boss.radius - 12));
+      }
+
       function applyBossLaserHits(startX, startY, angle, length, beamWidth, now) {
         const endX = startX + Math.cos(angle) * length;
         const endY = startY + Math.sin(angle) * length;
@@ -715,8 +720,7 @@
           return;
         }
         if (hasPlayerInSweepRange()) {
-          boss.facingAngle = boss.sweepStartAngle;
-          boss.activeAttack = { type: 'sweepLaser', startTime: now };
+          boss.activeAttack = { type: 'sweepLaser', startTime: now, startAngle: boss.facingAngle };
           return;
         }
         boss.activeAttack = {
@@ -768,12 +772,13 @@
 
         if (attack.type === 'sweepLaser') {
           if (boss.sweepChargeDuration > elapsed) {
-            boss.facingAngle = boss.sweepStartAngle;
+            boss.facingAngle = attack.startAngle;
             return;
           }
           const activeElapsed = elapsed - boss.sweepChargeDuration;
-          boss.facingAngle = boss.sweepStartAngle + activeElapsed / 1000 * boss.sweepAngularSpeed;
-          applyBossLaserHits(boss.x, boss.y, boss.facingAngle, boss.sweepLength, boss.sweepBeamWidth, now);
+          boss.facingAngle = attack.startAngle + activeElapsed / 1000 * boss.sweepAngularSpeed;
+          const eye = getBossEyePosition();
+          applyBossLaserHits(eye.x, eye.y, boss.facingAngle, getBossLaserLength(boss.sweepLength), boss.sweepBeamWidth, now);
           if (activeElapsed >= boss.sweepDuration) {
             boss.activeAttack = null;
             boss.nextDecisionTime = now + boss.betweenAttacksDelay;
@@ -802,7 +807,7 @@
           boss.facingAngle = attack.lockedAngle;
           if (elapsed >= chargeEnd) {
             const eye = getBossEyePosition();
-            applyBossLaserHits(eye.x, eye.y, attack.lockedAngle, boss.snipeMaxLength, boss.snipeBeamWidth, now);
+            applyBossLaserHits(eye.x, eye.y, attack.lockedAngle, getBossLaserLength(boss.snipeMaxLength), boss.snipeBeamWidth, now);
           }
         }
         if (elapsed >= fireEnd) {
@@ -831,6 +836,9 @@
           if (!Number.isFinite(attack.angle) || typeof attack.applied !== 'boolean') return;
           syncedAttack.angle = attack.angle;
           syncedAttack.applied = attack.applied;
+        } else if (attack.type === 'sweepLaser') {
+          if (!Number.isFinite(attack.startAngle)) return;
+          syncedAttack.startAngle = attack.startAngle;
         } else if (attack.type === 'snipeLaser') {
           if (!Number.isFinite(attack.lockedAngle)
             || !attack.lockedPoint || !Number.isFinite(attack.lockedPoint.x) || !Number.isFinite(attack.lockedPoint.y)) return;
@@ -1359,7 +1367,7 @@
             ctx.restore();
             return;
           }
-          drawBossLaser(eye.x, eye.y, boss.facingAngle, boss.sweepLength, '#ff4d4d', boss.sweepBeamWidth, 'rgba(255, 80, 60, 0.35)');
+          drawBossLaser(eye.x, eye.y, boss.facingAngle, getBossLaserLength(boss.sweepLength), '#ff4d4d', boss.sweepBeamWidth, 'rgba(255, 80, 60, 0.35)');
           return;
         }
 
@@ -1394,7 +1402,7 @@
           ctx.stroke();
           ctx.restore();
         } else {
-          drawBossLaser(eye.x, eye.y, attack.lockedAngle, boss.snipeMaxLength, '#ff6b00', boss.snipeBeamWidth, 'rgba(255, 140, 0, 0.4)');
+          drawBossLaser(eye.x, eye.y, attack.lockedAngle, getBossLaserLength(boss.snipeMaxLength), '#ff6b00', boss.snipeBeamWidth, 'rgba(255, 140, 0, 0.4)');
         }
       }
 
