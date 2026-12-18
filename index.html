@@ -9,17 +9,18 @@
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
     body {
       width: 100vw;
-      height: 100vh;
+      height: 100dvh;
       overflow: hidden;
+      display: grid;
+      grid-template-rows: minmax(0, 1fr) auto;
+      gap: 12px;
+      padding: 24px 20px max(14px, env(safe-area-inset-bottom));
       background: #12141a;
       color: #f1f5f9;
       user-select: none;
     }
     .menu-trigger {
-      position: fixed;
-      z-index: 3;
-      top: 14px;
-      left: 14px;
+      flex: 0 0 auto;
     }
     .menu-overlay {
       position: fixed;
@@ -80,20 +81,24 @@
     button:disabled { background: #334155; cursor: not-allowed; }
     button.secondary { background: #334155; }
     button.secondary:hover { background: #475569; }
-    .element-panel {
-      position: fixed;
+    .bottom-panel {
       z-index: 2;
-      bottom: max(14px, env(safe-area-inset-bottom));
-      left: 50%;
-      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      justify-self: center;
+      max-width: 100%;
+      padding: 8px 10px;
+      border: 1px solid #2e3444;
+      border-radius: 10px;
+      background: #1e222d;
+    }
+    .element-panel {
       display: flex;
       flex-wrap: wrap;
       justify-content: center;
       gap: 10px;
-      padding: 10px 12px;
-      border: 1px solid #2e3444;
-      border-radius: 10px;
-      background: #1e222d;
     }
     .element-button {
       min-width: 140px;
@@ -106,6 +111,12 @@
     button.element-button.earth { background: #15803d; }
     button.element-button.earth:hover { background: #16a34a; }
     .element-button[aria-pressed="true"] { border-color: #f8fafc; }
+    @media (max-width: 560px) {
+      body { padding-right: 10px; padding-left: 10px; }
+      .bottom-panel { gap: 6px; padding: 7px; }
+      .element-panel { gap: 5px; }
+      .element-button { min-width: 0; padding: 8px 9px; font-size: 13px; }
+    }
     input {
       width: 170px;
       padding: 8px 10px;
@@ -126,13 +137,18 @@
       font-size: 14px;
     }
     #status { color: #94a3b8; font-size: 13px; }
+    .arena-stage {
+      display: grid;
+      place-items: center;
+      min-width: 0;
+      min-height: 0;
+    }
     canvas {
-      position: fixed;
-      top: 50%;
-      left: 50%;
-      width: min(100vw, 150vh);
-      height: min(100vh, 66.6667vw);
-      transform: translate(-50%, -50%);
+      display: block;
+      width: 100%;
+      height: 100%;
+      max-width: 100%;
+      max-height: 100%;
       border: 2px solid #2e3444;
       border-radius: 8px;
       background: #181b24;
@@ -143,12 +159,16 @@
   </style>
 </head>
 <body>
-  <button id="menuBtn" class="menu-trigger" aria-expanded="true" aria-controls="gameMenu">Menu</button>
-  <canvas id="gameCanvas" width="900" height="600" aria-label="Elemental Arena game" tabindex="0"></canvas>
-  <div class="element-panel" role="group" aria-label="Select projectile element">
-    <button id="fireElementBtn" class="element-button fire" aria-pressed="true">1 - Fire</button>
-    <button id="waterElementBtn" class="element-button water" aria-pressed="false">2 - Water</button>
-    <button id="earthElementBtn" class="element-button earth" aria-pressed="false">3 - Earth</button>
+  <div id="arenaStage" class="arena-stage">
+    <canvas id="gameCanvas" width="960" height="540" aria-label="Elemental Arena game" tabindex="0"></canvas>
+  </div>
+  <div class="bottom-panel">
+    <button id="menuBtn" class="menu-trigger" aria-expanded="true" aria-controls="gameMenu">Menu</button>
+    <div class="element-panel" role="group" aria-label="Select projectile element">
+      <button id="fireElementBtn" class="element-button fire" aria-pressed="true">1 - Fire</button>
+      <button id="waterElementBtn" class="element-button water" aria-pressed="false">2 - Water</button>
+      <button id="earthElementBtn" class="element-button earth" aria-pressed="false">3 - Earth</button>
+    </div>
   </div>
   <div id="gameMenu" class="menu-overlay" role="presentation">
     <section class="menu-dialog" role="dialog" aria-modal="true" aria-labelledby="menuTitle">
@@ -169,6 +189,7 @@
   <script>
     (() => {
       const canvas = document.getElementById('gameCanvas');
+      const arenaStage = document.getElementById('arenaStage');
       const ctx = canvas.getContext('2d');
       const hostBtn = document.getElementById('hostBtn');
       const joinBtn = document.getElementById('joinBtn');
@@ -190,6 +211,7 @@
       const NETWORK_UPDATE_MS = 50;
       const WORLD_UPDATE_MS = 100;
       const ELEMENT_COLORS = Object.freeze({ fire: '#ef4444', water: '#3b82f6', earth: '#22c55e' });
+      const ELEMENT_ORDER = Object.keys(ELEMENT_COLORS);
       const MOVEMENT_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
       const boss = {
         x: canvas.width / 2,
@@ -240,7 +262,11 @@
           y: canvas.height / 2 + Math.sin(angle) * distance,
           angle: 0,
           hp: 10,
-          petrifiedUntil: 0
+          petrifiedUntil: 0,
+          chargeElement: 'fire',
+          isCharging: false,
+          chargeRatio: 0,
+          comboElements: []
         };
       }
 
@@ -256,6 +282,13 @@
         statusEl.textContent = message;
       }
 
+      function fitArena() {
+        const aspectRatio = canvas.width / canvas.height;
+        const width = Math.min(arenaStage.clientWidth, arenaStage.clientHeight * aspectRatio);
+        canvas.style.width = `${width}px`;
+        canvas.style.height = `${width / aspectRatio}px`;
+      }
+
       function setMenuOpen(open) {
         menuOpen = open;
         menuOverlay.hidden = !open;
@@ -269,10 +302,22 @@
       }
 
       function selectElement(element) {
+        if (chargeStartedAt !== null) return;
         selectedElement = element;
         for (const [name, button] of Object.entries(elementButtons)) {
           button.setAttribute('aria-pressed', String(name === selectedElement));
         }
+      }
+
+      function setElementSelectionLocked(locked) {
+        for (const button of Object.values(elementButtons)) button.disabled = locked;
+      }
+
+      function getPlayerElements(player) {
+        const combined = new Set((player.comboElements || []).filter((element) => Object.hasOwn(ELEMENT_COLORS, element)));
+        const activeElement = player.id === myId ? selectedElement : player.chargeElement;
+        if (Object.hasOwn(ELEMENT_COLORS, activeElement)) combined.add(activeElement);
+        return ELEMENT_ORDER.filter((element) => combined.has(element));
       }
 
       function generateShortId() {
@@ -292,10 +337,19 @@
         const now = performance.now();
         return {
           type: 'world',
-          players: Array.from(players.values(), ({ id, x, y, angle, hp, petrifiedUntil }) => ({
-            id, x, y, angle, hp, petrifiedFor: Math.max(0, petrifiedUntil - now)
+          players: Array.from(players.values(), (player) => ({
+            id: player.id,
+            x: player.x,
+            y: player.y,
+            angle: player.angle,
+            hp: player.hp,
+            petrifiedFor: Math.max(0, player.petrifiedUntil - now),
+            chargeElement: player.chargeElement,
+            isCharging: player.isCharging,
+            chargeRatio: player.chargeRatio,
+            comboElements: getPlayerElements(player)
           })),
-          projectiles: Array.from(projectiles.values(), ({ id, x, y, vx, vy, life, element, radius }) => ({ id, x, y, vx, vy, life, element, radius })),
+          projectiles: Array.from(projectiles.values(), (projectile) => ({ ...projectile })),
           boss: {
             cooldownRemaining: Math.max(0, boss.lastCastTime + boss.cooldown - now),
             activeCast: boss.activeCast && {
@@ -315,10 +369,57 @@
       function acceptPlayerState(playerId, message) {
         const player = players.get(playerId);
         if (!player || !Number.isFinite(message.x) || !Number.isFinite(message.y) || !Number.isFinite(message.angle)) return;
+        if (Object.hasOwn(ELEMENT_COLORS, message.chargeElement)) player.chargeElement = message.chargeElement;
+        if (typeof message.isCharging === 'boolean') player.isCharging = message.isCharging;
+        if (Number.isFinite(message.chargeRatio)) player.chargeRatio = Math.max(0, Math.min(1, message.chargeRatio));
+        if (!player.isCharging) player.chargeRatio = 0;
         player.angle = message.angle;
         if (player.petrifiedUntil > performance.now()) return;
         player.x = Math.max(PLAYER_SIZE / 2, Math.min(canvas.width - PLAYER_SIZE / 2, message.x));
         player.y = Math.max(PLAYER_SIZE / 2, Math.min(canvas.height - PLAYER_SIZE / 2, message.y));
+      }
+
+      function updateElementCombinations() {
+        const chargedPlayers = Array.from(players.values()).filter((player) =>
+          player.isCharging && player.chargeRatio >= 1 && Object.hasOwn(ELEMENT_COLORS, player.chargeElement)
+        );
+        const neighbors = new Map(chargedPlayers.map((player) => [player.id, []]));
+
+        for (let i = 0; i < chargedPlayers.length; i++) {
+          for (let j = i + 1; j < chargedPlayers.length; j++) {
+            const first = chargedPlayers[i];
+            const second = chargedPlayers[j];
+            if (first.chargeElement === second.chargeElement
+              || Math.hypot(first.x - second.x, first.y - second.y) > MAX_CHARGE_RADIUS * 2) continue;
+            neighbors.get(first.id).push(second);
+            neighbors.get(second.id).push(first);
+          }
+        }
+
+        const visited = new Set();
+        for (const player of chargedPlayers) {
+          if (visited.has(player.id) || neighbors.get(player.id).length === 0) continue;
+          const group = [];
+          const pending = [player];
+          const elements = new Set();
+          while (pending.length) {
+            const member = pending.pop();
+            if (visited.has(member.id)) continue;
+            visited.add(member.id);
+            group.push(member);
+            for (const element of getPlayerElements(member)) elements.add(element);
+            for (const neighbor of neighbors.get(member.id)) pending.push(neighbor);
+          }
+          if (elements.size < 2) continue;
+          const combinedElements = ELEMENT_ORDER.filter((element) => elements.has(element));
+          for (const member of group) member.comboElements = combinedElements;
+        }
+      }
+
+      function clearPlayerCharge(player) {
+        player.isCharging = false;
+        player.chargeRatio = 0;
+        player.comboElements = [];
       }
 
       function isPetrified(player, now) {
@@ -405,7 +506,7 @@
         };
       }
 
-      function spawnProjectile(player, element, angle, chargeRatio) {
+      function spawnProjectile(player, element, angle, chargeRatio, volleyIndex = 0, volleySize = 1) {
         if (!player || !Object.hasOwn(ELEMENT_COLORS, element)
           || !Number.isFinite(angle) || !Number.isFinite(chargeRatio)) return false;
         chargeRatio = Math.max(0, Math.min(1, chargeRatio));
@@ -416,10 +517,19 @@
         const directionY = Math.sin(angle);
         const distance = PLAYER_SIZE / 2 + PROJECTILE_RADIUS;
         const id = `${player.id}:${shotNumber}`;
+        const originX = player.x + directionX * distance;
+        const originY = player.y + directionY * distance;
         projectiles.set(id, {
           id,
-          x: player.x + directionX * distance,
-          y: player.y + directionY * distance,
+          x: originX,
+          y: originY,
+          originX,
+          originY,
+          age: 0,
+          spiralPhase: Math.PI * 2 * volleyIndex / volleySize,
+          spiralRadius: volleySize > 1 ? PLAYER_SIZE * 0.9 : 0,
+          spiral: volleySize > 1,
+          spin: volleySize > 1 ? Math.PI * 2 : 0,
           vx: directionX * PROJECTILE_SPEED * (1 + chargeRatio),
           vy: directionY * PROJECTILE_SPEED * (1 + chargeRatio),
           life: PROJECTILE_LIFETIME,
@@ -427,6 +537,16 @@
           radius: PROJECTILE_RADIUS
         });
         return true;
+      }
+
+      function spawnVolley(player, elements, angle, chargeRatio) {
+        const volleyElements = ELEMENT_ORDER.filter((element) => elements.includes(element));
+        if (!volleyElements.length) return false;
+        let spawned = true;
+        volleyElements.forEach((element, index) => {
+          spawned = spawnProjectile(player, element, angle, chargeRatio, index, volleyElements.length) && spawned;
+        });
+        return spawned;
       }
 
       function currentChargeRatio(now = performance.now()) {
@@ -439,18 +559,28 @@
         if (chargeStartedAt === null) return;
         const chargeRatio = currentChargeRatio();
         chargeStartedAt = null;
+        setElementSelectionLocked(false);
         const player = players.get(myId);
         if (!player) return;
+        player.chargeElement = selectedElement;
+        player.isCharging = true;
+        player.chargeRatio = chargeRatio;
         player.angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
         if (isHost) {
-          if (spawnProjectile(player, selectedElement, player.angle, chargeRatio)) broadcastWorldState();
+          updateElementCombinations();
+          const spawned = spawnVolley(player, getPlayerElements(player), player.angle, chargeRatio);
+          clearPlayerCharge(player);
+          if (spawned) broadcastWorldState();
           return;
         }
         if (hostConn) {
           send(hostConn, { type: 'fire', element: selectedElement, angle: player.angle, charge: chargeRatio });
+          player.isCharging = false;
+          player.chargeRatio = 0;
           return;
         }
-        spawnProjectile(player, selectedElement, player.angle, chargeRatio);
+        spawnVolley(player, getPlayerElements(player), player.angle, chargeRatio);
+        clearPlayerCharge(player);
       }
 
       function handleHostMessage(connection, message) {
@@ -460,7 +590,15 @@
           return;
         }
         if (message.type === 'fire' && players.has(connection.peer)) {
-          if (spawnProjectile(players.get(connection.peer), message.element, message.angle, message.charge)) broadcastWorldState();
+          const player = players.get(connection.peer);
+          if (!Object.hasOwn(ELEMENT_COLORS, message.element) || !Number.isFinite(message.charge)) return;
+          player.chargeElement = message.element;
+          player.isCharging = true;
+          player.chargeRatio = Math.max(0, Math.min(1, message.charge));
+          updateElementCombinations();
+          const spawned = spawnVolley(player, getPlayerElements(player), message.angle, player.chargeRatio);
+          clearPlayerCharge(player);
+          if (spawned) broadcastWorldState();
           return;
         }
         if (message.type === 'ready') send(connection, getWorldState());
@@ -503,6 +641,7 @@
           roomCodeDisplay.hidden = false;
           copyBtn.hidden = false;
           setStatus('Hosting (1 player)');
+          setMenuOpen(false);
           canvas.focus();
         });
         peer.on('connection', setupHostConnection);
@@ -547,6 +686,9 @@
               if (!remotePlayer || typeof remotePlayer.id !== 'string') continue;
               if (![remotePlayer.x, remotePlayer.y, remotePlayer.angle, remotePlayer.hp].every(Number.isFinite)) continue;
               const petrifiedFor = Number.isFinite(remotePlayer.petrifiedFor) ? Math.max(0, remotePlayer.petrifiedFor) : 0;
+              const comboElements = Array.isArray(remotePlayer.comboElements)
+                ? ELEMENT_ORDER.filter((element) => remotePlayer.comboElements.includes(element))
+                : [];
               if (remotePlayer.id === myId) {
                 const localPlayer = players.get(myId);
                 if (localPlayer) {
@@ -557,6 +699,7 @@
                     hasAuthoritativePlayerState = true;
                   }
                   localPlayer.petrifiedUntil = now + petrifiedFor;
+                  localPlayer.comboElements = comboElements;
                 }
                 continue;
               }
@@ -566,7 +709,11 @@
                 y: remotePlayer.y,
                 angle: remotePlayer.angle,
                 hp: remotePlayer.hp,
-                petrifiedUntil: now + petrifiedFor
+                petrifiedUntil: now + petrifiedFor,
+                chargeElement: Object.hasOwn(ELEMENT_COLORS, remotePlayer.chargeElement) ? remotePlayer.chargeElement : 'fire',
+                isCharging: remotePlayer.isCharging === true,
+                chargeRatio: Number.isFinite(remotePlayer.chargeRatio) ? Math.max(0, Math.min(1, remotePlayer.chargeRatio)) : 0,
+                comboElements
               });
             }
             for (const id of players.keys()) {
@@ -578,7 +725,10 @@
               for (const projectile of message.projectiles) {
                 if (!projectile || typeof projectile.id !== 'string'
                   || !Object.hasOwn(ELEMENT_COLORS, projectile.element)
-                  || ![projectile.x, projectile.y, projectile.vx, projectile.vy, projectile.life, projectile.radius].every(Number.isFinite)
+                  || ![projectile.x, projectile.y, projectile.originX, projectile.originY, projectile.age,
+                    projectile.vx, projectile.vy, projectile.life, projectile.radius, projectile.spiralPhase,
+                    projectile.spiralRadius, projectile.spin].every(Number.isFinite)
+                  || typeof projectile.spiral !== 'boolean'
                   || projectile.radius !== PROJECTILE_RADIUS) continue;
                 projectiles.set(projectile.id, projectile);
               }
@@ -646,6 +796,7 @@
         canvas.focus();
         if (event.button !== 0 || chargeStartedAt !== null) return;
         chargeStartedAt = performance.now();
+        setElementSelectionLocked(true);
         if (canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId);
       });
       canvas.addEventListener('mousemove', (event) => {
@@ -663,6 +814,8 @@
         if (event.button === 0) finishCharge();
       });
       window.addEventListener('pointercancel', finishCharge);
+      window.addEventListener('resize', fitArena);
+      fitArena();
       setMenuOpen(true);
 
       function updatePlayer(deltaSeconds, now) {
@@ -676,6 +829,14 @@
         player.x = Math.max(PLAYER_SIZE / 2, Math.min(canvas.width - PLAYER_SIZE / 2, player.x + horizontal / length * MOVE_SPEED * deltaSeconds));
         player.y = Math.max(PLAYER_SIZE / 2, Math.min(canvas.height - PLAYER_SIZE / 2, player.y + vertical / length * MOVE_SPEED * deltaSeconds));
         player.angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+      }
+
+      function updateLocalChargeState(now) {
+        const player = players.get(myId);
+        if (!player) return;
+        player.chargeElement = selectedElement;
+        player.isCharging = chargeStartedAt !== null;
+        player.chargeRatio = currentChargeRatio(now);
       }
 
       function drawPlayer(player, now) {
@@ -758,14 +919,54 @@
 
       function updateProjectiles(deltaSeconds) {
         for (const [id, projectile] of projectiles) {
-          projectile.x += projectile.vx * deltaSeconds;
-          projectile.y += projectile.vy * deltaSeconds;
+          if (projectile.spiral) {
+            projectile.age += deltaSeconds;
+            const spiralGrowth = Math.min(projectile.age / 0.8, 1);
+            const phase = projectile.spiralPhase + projectile.spin * projectile.age;
+            const orbitRadius = projectile.spiralRadius * spiralGrowth;
+            projectile.x = projectile.originX + projectile.vx * projectile.age + Math.cos(phase) * orbitRadius;
+            projectile.y = projectile.originY + projectile.vy * projectile.age + Math.sin(phase) * orbitRadius;
+          } else {
+            projectile.x += projectile.vx * deltaSeconds;
+            projectile.y += projectile.vy * deltaSeconds;
+          }
           projectile.life -= deltaSeconds;
           if (projectile.life <= 0 || projectile.x < -PROJECTILE_RADIUS
             || projectile.x > canvas.width + PROJECTILE_RADIUS
             || projectile.y < -PROJECTILE_RADIUS
             || projectile.y > canvas.height + PROJECTILE_RADIUS) projectiles.delete(id);
         }
+      }
+
+      function drawChargeArea(player, chargeRatio) {
+        const elements = getPlayerElements(player);
+        const radius = PROJECTILE_RADIUS + (MAX_CHARGE_RADIUS - PROJECTILE_RADIUS) * chargeRatio;
+        const sliceSize = Math.PI * 2 / elements.length;
+        ctx.save();
+        for (let i = 0; i < elements.length; i++) {
+          const startAngle = -Math.PI / 2 + sliceSize * i;
+          const endAngle = startAngle + sliceSize;
+          ctx.globalAlpha = 0.2;
+          ctx.fillStyle = ELEMENT_COLORS[elements[i]];
+          ctx.beginPath();
+          ctx.moveTo(player.x, player.y);
+          ctx.arc(player.x, player.y, radius, startAngle, endAngle);
+          ctx.closePath();
+          ctx.fill();
+          if (elements.length > 1) {
+            ctx.globalAlpha = 0.8;
+            ctx.strokeStyle = ELEMENT_COLORS[elements[i]];
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          }
+        }
+        ctx.globalAlpha = 0.9;
+        ctx.strokeStyle = elements.length > 1 ? '#f8fafc' : ELEMENT_COLORS[elements[0]];
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(player.x, player.y, radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
       }
 
       function draw(now) {
@@ -785,20 +986,11 @@
           ctx.stroke();
         }
         drawBoss(now);
-        const localPlayer = players.get(myId);
-        if (chargeStartedAt !== null && localPlayer) {
-          const radius = PROJECTILE_RADIUS + (MAX_CHARGE_RADIUS - PROJECTILE_RADIUS) * currentChargeRatio();
-          ctx.save();
-          ctx.globalAlpha = 0.18;
-          ctx.fillStyle = ELEMENT_COLORS[selectedElement];
-          ctx.beginPath();
-          ctx.arc(localPlayer.x, localPlayer.y, radius, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.globalAlpha = 0.9;
-          ctx.strokeStyle = ELEMENT_COLORS[selectedElement];
-          ctx.lineWidth = 3;
-          ctx.stroke();
-          ctx.restore();
+        for (const player of players.values()) {
+          const chargeRatio = player.id === myId
+            ? currentChargeRatio(now)
+            : player.isCharging ? player.chargeRatio : 0;
+          if (chargeRatio > 0) drawChargeArea(player, chargeRatio);
         }
         for (const projectile of projectiles.values()) {
           ctx.fillStyle = ELEMENT_COLORS[projectile.element];
@@ -815,11 +1007,23 @@
         if (!hostConn) updateBoss(now);
         updatePlayer(deltaSeconds, now);
         updateProjectiles(deltaSeconds);
+        updateLocalChargeState(now);
+        if (isHost) updateElementCombinations();
         draw(now);
 
         if (now - lastNetworkUpdate >= NETWORK_UPDATE_MS) {
           const player = players.get(myId);
-          if (player && hostConn) send(hostConn, { type: 'state', x: player.x, y: player.y, angle: player.angle });
+          if (player && hostConn) {
+            send(hostConn, {
+              type: 'state',
+              x: player.x,
+              y: player.y,
+              angle: player.angle,
+              chargeElement: selectedElement,
+              isCharging: chargeStartedAt !== null,
+              chargeRatio: currentChargeRatio(now)
+            });
+          }
           lastNetworkUpdate = now;
         }
         if (isHost && now - lastWorldUpdate >= WORLD_UPDATE_MS) {
