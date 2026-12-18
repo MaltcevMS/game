@@ -244,7 +244,7 @@
   </div>
   <div class="bottom-panel">
     <button id="menuBtn" class="menu-trigger" aria-expanded="true" aria-controls="gameMenu">Menu</button>
-    <button id="scenePanelBtn" class="secondary" aria-expanded="false" aria-controls="featureExplorer" hidden>Scenes</button>
+    <button id="scenePanelBtn" class="secondary" aria-expanded="false" aria-controls="featureExplorer">Scenes</button>
     <div class="element-panel" role="group" aria-label="Select projectile element">
       <button id="fireElementBtn" class="element-button fire" aria-pressed="true">1 - Fire</button>
       <button id="waterElementBtn" class="element-button water" aria-pressed="false">2 - Water</button>
@@ -295,7 +295,7 @@
       const MAX_CHARGE_RADIUS = PLAYER_SIZE * 3;
       const PROJECTILE_SPEED = 520;
       const PROJECTILE_LIFETIME = 2.5;
-      const MAX_CHARGE_MS = 1000;
+      const MAX_CHARGE_MS = 400;
       const NETWORK_UPDATE_MS = 50;
       const WORLD_UPDATE_MS = 100;
       const ELEMENT_COLORS = Object.freeze({ fire: '#ef4444', water: '#3b82f6', earth: '#22c55e' });
@@ -310,14 +310,28 @@
         y: canvas.height / 2,
         radius: 45,
         color: '#e63946',
-        cooldown: 5000,
-        lastCastTime: performance.now(),
-        castDuration: 1000,
-        flashDuration: 350,
+        facingAngle: Math.PI,
+        petrifyCooldown: 10000,
+        lastPetrifyTime: performance.now() - 10000,
+        petrifyCastDuration: 1000,
+        petrifyFlashDuration: 350,
         coneRange: 300,
         coneHalfAngle: Math.PI / 6,
         stunDuration: 3000,
-        activeCast: null
+        sweepStartAngle: -Math.PI / 2,
+        sweepChargeDuration: 250,
+        sweepLength: Math.max(canvas.width / 2, canvas.height / 2),
+        sweepDuration: 4000,
+        sweepAngularSpeed: Math.PI / 2,
+        sweepBeamWidth: 16,
+        snipeTrackDuration: 2000,
+        snipeChargeDuration: 500,
+        snipeFireDuration: 450,
+        snipeBeamWidth: 22,
+        snipeMaxLength: Math.hypot(canvas.width, canvas.height),
+        betweenAttacksDelay: 600,
+        nextDecisionTime: performance.now(),
+        activeAttack: null
       };
       const PLAYER_HIT_RADIUS = PLAYER_SIZE / Math.SQRT2;
       const peerServerHost = new URLSearchParams(window.location.search).get('peerServer')
@@ -356,6 +370,7 @@
           angle: 0,
           hp: 10,
           petrifiedUntil: 0,
+          hitUntil: 0,
           chargeElement: 'fire',
           isCharging: false,
           chargeRatio: 0,
@@ -421,13 +436,31 @@
       }
 
       function changeScene(sceneId) {
-        if (!isHost || sceneId === activeSceneId || !applyScene(sceneId)) return;
+        if (!SCENES.some((scene) => scene.id === sceneId) || sceneId === activeSceneId) return;
+        if (hostConn) {
+          if (hostConn.open) send(hostConn, { type: 'scene-request', sceneId });
+          else setStatus('Cannot change scene while disconnected from the host.');
+          return;
+        }
+        applyScene(sceneId);
+        resetPlayersForScene();
+        if (isHost) broadcastWorldState();
+      }
+
+      function resetPlayersForScene() {
         const now = performance.now();
         chargeStartedAt = null;
         setElementSelectionLocked(false);
         projectiles.clear();
-        boss.activeCast = null;
-        boss.lastCastTime = now;
+        boss.activeAttack = null;
+        boss.lastPetrifyTime = now;
+        boss.nextDecisionTime = now + boss.betweenAttacksDelay;
+        const localPlayer = players.get(myId);
+        if (localPlayer) {
+          localPlayer.isCharging = false;
+          localPlayer.chargeRatio = 0;
+          localPlayer.comboElements = [];
+        }
         const orderedPlayers = Array.from(players.values());
         orderedPlayers.forEach((player, index) => {
           const angle = Math.PI * 2 * index / Math.max(orderedPlayers.length, 1);
@@ -435,11 +468,11 @@
           player.x = canvas.width / 2 + Math.cos(angle) * distance;
           player.y = canvas.height / 2 + Math.sin(angle) * distance;
           player.petrifiedUntil = 0;
+          player.hitUntil = 0;
           player.comboElements = [];
           player.isCharging = false;
           player.chargeRatio = 0;
         });
-        broadcastWorldState();
       }
 
       function setSceneExplorerCollapsed(collapsed) {
@@ -495,6 +528,19 @@
 
       function getWorldState() {
         const now = performance.now();
+        const activeAttack = boss.activeAttack && {
+          type: boss.activeAttack.type,
+          elapsed: Math.max(0, now - boss.activeAttack.startTime)
+        };
+        if (activeAttack?.type === 'petrify') {
+          activeAttack.angle = boss.activeAttack.angle;
+          activeAttack.applied = boss.activeAttack.applied;
+        } else if (activeAttack?.type === 'snipeLaser') {
+          activeAttack.targetId = boss.activeAttack.targetId;
+          activeAttack.lockedAngle = boss.activeAttack.lockedAngle;
+          activeAttack.lockedPoint = boss.activeAttack.lockedPoint;
+          activeAttack.chargeStarted = boss.activeAttack.chargeStarted;
+        }
         return {
           type: 'world',
           sceneId: activeSceneId,
@@ -505,6 +551,7 @@
             angle: player.angle,
             hp: player.hp,
             petrifiedFor: Math.max(0, player.petrifiedUntil - now),
+            hitFor: Math.max(0, player.hitUntil - now),
             chargeElement: player.chargeElement,
             isCharging: player.isCharging,
             chargeRatio: player.chargeRatio,
@@ -512,12 +559,9 @@
           })),
           projectiles: Array.from(projectiles.values(), (projectile) => ({ ...projectile })),
           boss: {
-            cooldownRemaining: Math.max(0, boss.lastCastTime + boss.cooldown - now),
-            activeCast: boss.activeCast && {
-              angle: boss.activeCast.angle,
-              applied: boss.activeCast.applied,
-              elapsed: Math.max(0, now - boss.activeCast.startTime)
-            }
+            facingAngle: boss.facingAngle,
+            cooldownRemaining: Math.max(0, boss.lastPetrifyTime + boss.petrifyCooldown - now),
+            activeAttack
           }
         };
       }
@@ -591,6 +635,33 @@
         return Math.atan2(Math.sin(a - b), Math.cos(a - b));
       }
 
+      function getBossEyePosition() {
+        const offset = boss.radius - 12;
+        return {
+          x: boss.x + Math.cos(boss.facingAngle) * offset,
+          y: boss.y + Math.sin(boss.facingAngle) * offset
+        };
+      }
+
+      function applyBossLaserHits(startX, startY, angle, length, beamWidth, now) {
+        const endX = startX + Math.cos(angle) * length;
+        const endY = startY + Math.sin(angle) * length;
+        const segmentX = endX - startX;
+        const segmentY = endY - startY;
+        const segmentLengthSquared = segmentX * segmentX + segmentY * segmentY;
+        for (const player of players.values()) {
+          const projection = segmentLengthSquared > 0
+            ? Math.max(0, Math.min(1,
+              ((player.x - startX) * segmentX + (player.y - startY) * segmentY) / segmentLengthSquared))
+            : 0;
+          const closestX = startX + segmentX * projection;
+          const closestY = startY + segmentY * projection;
+          if (Math.hypot(player.x - closestX, player.y - closestY) <= PLAYER_HIT_RADIUS + beamWidth / 2) {
+            player.hitUntil = Math.max(player.hitUntil, now + 220);
+          }
+        }
+      }
+
       function findBossTarget() {
         let closest = null;
         let minDistance = Infinity;
@@ -602,6 +673,13 @@
           }
         }
         return closest;
+      }
+
+      function hasPlayerInSweepRange() {
+        for (const player of players.values()) {
+          if (Math.hypot(player.x - boss.x, player.y - boss.y) <= boss.sweepLength + PLAYER_HIT_RADIUS) return true;
+        }
+        return false;
       }
 
       function isPlayerInBossCone(player, coneAngle) {
@@ -616,13 +694,28 @@
         return boss.coneHalfAngle + angularPadding >= Math.abs(angleDiff(angleToPlayer, coneAngle));
       }
 
-      function startBossCast(now) {
+      function startBossAttack(now) {
         const target = findBossTarget();
         if (!target) return;
-        boss.activeCast = {
+        if (now - boss.lastPetrifyTime >= boss.petrifyCooldown) {
+          const angle = Math.atan2(target.y - boss.y, target.x - boss.x);
+          boss.lastPetrifyTime = now;
+          boss.facingAngle = angle;
+          boss.activeAttack = { type: 'petrify', startTime: now, angle, applied: false };
+          return;
+        }
+        if (hasPlayerInSweepRange()) {
+          boss.facingAngle = boss.sweepStartAngle;
+          boss.activeAttack = { type: 'sweepLaser', startTime: now };
+          return;
+        }
+        boss.activeAttack = {
+          type: 'snipeLaser',
           startTime: now,
-          angle: Math.atan2(target.y - boss.y, target.x - boss.x),
-          applied: false
+          targetId: target.id,
+          lockedAngle: Math.atan2(target.y - boss.y, target.x - boss.x),
+          lockedPoint: { x: target.x, y: target.y },
+          chargeStarted: false
         };
       }
 
@@ -641,36 +734,102 @@
       }
 
       function updateBoss(now) {
-        if (!boss.activeCast && now - boss.lastCastTime >= boss.cooldown) {
-          boss.lastCastTime = now;
-          startBossCast(now);
+        if (!boss.activeAttack) {
+          const target = findBossTarget();
+          if (target) boss.facingAngle = Math.atan2(target.y - boss.y, target.x - boss.x);
+          if (now >= boss.nextDecisionTime) startBossAttack(now);
+          return;
         }
-        if (!boss.activeCast) return;
 
-        const elapsed = now - boss.activeCast.startTime;
-        if (!boss.activeCast.applied && elapsed >= boss.castDuration) {
-          applyBossPetrify(boss.activeCast.angle, now);
-          boss.activeCast.applied = true;
+        const attack = boss.activeAttack;
+        const elapsed = now - attack.startTime;
+        if (attack.type === 'petrify') {
+          boss.facingAngle = attack.angle;
+          if (!attack.applied && elapsed >= boss.petrifyCastDuration) {
+            applyBossPetrify(attack.angle, now);
+            attack.applied = true;
+          }
+          if (elapsed >= boss.petrifyCastDuration + boss.petrifyFlashDuration) {
+            boss.activeAttack = null;
+            boss.nextDecisionTime = now + boss.betweenAttacksDelay;
+          }
+          return;
         }
-        if (elapsed >= boss.castDuration + boss.flashDuration) boss.activeCast = null;
+
+        if (attack.type === 'sweepLaser') {
+          if (boss.sweepChargeDuration > elapsed) {
+            boss.facingAngle = boss.sweepStartAngle;
+            return;
+          }
+          const activeElapsed = elapsed - boss.sweepChargeDuration;
+          boss.facingAngle = boss.sweepStartAngle + activeElapsed / 1000 * boss.sweepAngularSpeed;
+          applyBossLaserHits(boss.x, boss.y, boss.facingAngle, boss.sweepLength, boss.sweepBeamWidth, now);
+          if (activeElapsed >= boss.sweepDuration) {
+            boss.activeAttack = null;
+            boss.nextDecisionTime = now + boss.betweenAttacksDelay;
+          }
+          return;
+        }
+
+        const trackEnd = boss.snipeTrackDuration;
+        const chargeEnd = trackEnd + boss.snipeChargeDuration;
+        const fireEnd = chargeEnd + boss.snipeFireDuration;
+        if (elapsed < trackEnd) {
+          const target = players.get(attack.targetId) || findBossTarget();
+          if (target) {
+            attack.lockedPoint = { x: target.x, y: target.y };
+            attack.lockedAngle = Math.atan2(target.y - boss.y, target.x - boss.x);
+            boss.facingAngle = attack.lockedAngle;
+          }
+        } else {
+          if (!attack.chargeStarted) {
+            attack.chargeStarted = true;
+            attack.lockedAngle = Math.atan2(
+              attack.lockedPoint.y - boss.y,
+              attack.lockedPoint.x - boss.x
+            );
+          }
+          boss.facingAngle = attack.lockedAngle;
+          if (elapsed >= chargeEnd) {
+            const eye = getBossEyePosition();
+            applyBossLaserHits(eye.x, eye.y, attack.lockedAngle, boss.snipeMaxLength, boss.snipeBeamWidth, now);
+          }
+        }
+        if (elapsed >= fireEnd) {
+          boss.activeAttack = null;
+          boss.nextDecisionTime = now + boss.betweenAttacksDelay;
+        }
       }
 
       function syncBossState(state) {
         if (!state || !Number.isFinite(state.cooldownRemaining)) return;
         const now = performance.now();
-        const cooldownRemaining = Math.max(0, Math.min(boss.cooldown, state.cooldownRemaining));
-        boss.lastCastTime = now - (boss.cooldown - cooldownRemaining);
-        if (!state.activeCast) {
-          boss.activeCast = null;
+        const cooldownRemaining = Math.max(0, Math.min(boss.petrifyCooldown, state.cooldownRemaining));
+        boss.lastPetrifyTime = now - (boss.petrifyCooldown - cooldownRemaining);
+        if (Number.isFinite(state.facingAngle)) boss.facingAngle = state.facingAngle;
+        const attack = state.activeAttack;
+        if (!attack) {
+          boss.activeAttack = null;
           return;
         }
-        if (!Number.isFinite(state.activeCast.angle) || !Number.isFinite(state.activeCast.elapsed)
-          || typeof state.activeCast.applied !== 'boolean') return;
-        boss.activeCast = {
-          startTime: now - Math.max(0, state.activeCast.elapsed),
-          angle: state.activeCast.angle,
-          applied: state.activeCast.applied
+        if (!['petrify', 'sweepLaser', 'snipeLaser'].includes(attack.type) || !Number.isFinite(attack.elapsed)) return;
+        const syncedAttack = {
+          type: attack.type,
+          startTime: now - Math.max(0, attack.elapsed)
         };
+        if (attack.type === 'petrify') {
+          if (!Number.isFinite(attack.angle) || typeof attack.applied !== 'boolean') return;
+          syncedAttack.angle = attack.angle;
+          syncedAttack.applied = attack.applied;
+        } else if (attack.type === 'snipeLaser') {
+          if (!Number.isFinite(attack.lockedAngle)
+            || !attack.lockedPoint || !Number.isFinite(attack.lockedPoint.x) || !Number.isFinite(attack.lockedPoint.y)) return;
+          syncedAttack.targetId = typeof attack.targetId === 'string' ? attack.targetId : '';
+          syncedAttack.lockedAngle = attack.lockedAngle;
+          syncedAttack.lockedPoint = { x: attack.lockedPoint.x, y: attack.lockedPoint.y };
+          syncedAttack.chargeStarted = attack.chargeStarted === true;
+        }
+        boss.activeAttack = syncedAttack;
       }
 
       function spawnProjectile(player, element, angle, chargeRatio, volleyIndex = 0, volleySize = 1) {
@@ -757,6 +916,10 @@
 
       function handleHostMessage(connection, message) {
         if (!message || typeof message !== 'object') return;
+        if (message.type === 'scene-request' && players.has(connection.peer)) {
+          changeScene(message.sceneId);
+          return;
+        }
         if (message.type === 'state' && players.has(connection.peer)) {
           acceptPlayerState(connection.peer, message);
           return;
@@ -804,7 +967,6 @@
         peer = createPeer(generateShortId());
         peer.on('open', (id) => {
           isHost = true;
-          setSceneExplorerVisible(true);
           setSceneExplorerCollapsed(false);
           const localPlayer = players.get(myId);
           players.clear();
@@ -825,7 +987,6 @@
           setStatus(`Error: ${error.type}`);
           setNetworkUiLocked(false);
           isHost = false;
-          setSceneExplorerVisible(false);
         });
       }
 
@@ -869,6 +1030,7 @@
               if (!remotePlayer || typeof remotePlayer.id !== 'string') continue;
               if (![remotePlayer.x, remotePlayer.y, remotePlayer.angle, remotePlayer.hp].every(Number.isFinite)) continue;
               const petrifiedFor = Number.isFinite(remotePlayer.petrifiedFor) ? Math.max(0, remotePlayer.petrifiedFor) : 0;
+              const hitFor = Number.isFinite(remotePlayer.hitFor) ? Math.max(0, remotePlayer.hitFor) : 0;
               const comboElements = Array.isArray(remotePlayer.comboElements)
                 ? ELEMENT_ORDER.filter((element) => remotePlayer.comboElements.includes(element))
                 : [];
@@ -882,6 +1044,7 @@
                     hasAuthoritativePlayerState = true;
                   }
                   localPlayer.petrifiedUntil = now + petrifiedFor;
+                  localPlayer.hitUntil = now + hitFor;
                   localPlayer.comboElements = comboElements;
                   if (petrifiedFor > 0) {
                     chargeStartedAt = null;
@@ -899,6 +1062,7 @@
                 angle: remotePlayer.angle,
                 hp: remotePlayer.hp,
                 petrifiedUntil: now + petrifiedFor,
+                hitUntil: now + hitFor,
                 chargeElement: Object.hasOwn(ELEMENT_COLORS, remotePlayer.chargeElement) ? remotePlayer.chargeElement : 'fire',
                 isCharging: remotePlayer.isCharging === true,
                 chargeRatio: Number.isFinite(remotePlayer.chargeRatio) ? Math.max(0, Math.min(1, remotePlayer.chargeRatio)) : 0,
@@ -963,6 +1127,8 @@
       for (const [element, button] of Object.entries(elementButtons)) {
         button.addEventListener('click', () => selectElement(element));
       }
+      renderSceneExplorer();
+      setSceneExplorerVisible(true);
       joinInput.addEventListener('keydown', (event) => {
         if (event.key === 'Enter' && !joinBtn.disabled) startJoining();
       });
@@ -1046,10 +1212,11 @@
 
       function drawPlayer(player, now) {
         const petrified = isPetrified(player, now);
+        const hit = player.hitUntil > now;
         ctx.save();
         ctx.translate(player.x, player.y);
         ctx.rotate(player.angle);
-        ctx.fillStyle = petrified ? '#6c757d' : player.id === myId ? '#22c55e' : '#f97316';
+        ctx.fillStyle = petrified ? '#6c757d' : hit ? '#ff4d6d' : player.id === myId ? '#22c55e' : '#f97316';
         ctx.fillRect(-PLAYER_SIZE / 2, -PLAYER_SIZE / 2, PLAYER_SIZE, PLAYER_SIZE);
         ctx.restore();
 
@@ -1062,6 +1229,11 @@
           ctx.fillStyle = '#f8fafc';
           ctx.textAlign = 'center';
           ctx.fillText(`${Math.max(0, (player.petrifiedUntil - now) / 1000).toFixed(1)}s`, player.x, player.y - PLAYER_SIZE / 2 - 8);
+        } else if (hit) {
+          ctx.fillStyle = '#ffd166';
+          ctx.textAlign = 'center';
+          ctx.font = '700 12px system-ui, sans-serif';
+          ctx.fillText('HIT!', player.x, player.y - PLAYER_SIZE / 2 - 8);
         }
 
         ctx.fillStyle = '#e2e8f0';
@@ -1076,50 +1248,168 @@
         }
       }
 
-      function drawBossCone(now) {
-        if (!boss.activeCast) return;
-        const { startTime, angle, applied } = boss.activeCast;
-        const elapsed = now - startTime;
-        const startAngle = angle - boss.coneHalfAngle;
-        const endAngle = angle + boss.coneHalfAngle;
-
+      function drawBossLaser(startX, startY, angle, length, color, width, glow) {
+        const endX = startX + Math.cos(angle) * length;
+        const endY = startY + Math.sin(angle) * length;
         ctx.save();
+        ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(boss.x, boss.y);
-        ctx.arc(boss.x, boss.y, boss.coneRange, startAngle, endAngle);
-        ctx.closePath();
-        if (!applied) {
-          const progress = Math.min(elapsed / boss.castDuration, 1);
-          ctx.fillStyle = `rgba(180, 190, 175, ${0.12 + progress * 0.25})`;
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(210, 220, 200, 0.8)';
-          ctx.lineWidth = 2;
-          ctx.stroke();
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(endX, endY);
+        ctx.strokeStyle = glow;
+        ctx.lineWidth = width + 12;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(endX, endY);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(endX, endY);
+        ctx.strokeStyle = '#fff3b0';
+        ctx.lineWidth = Math.max(4, width * 0.3);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawBossAttack(now) {
+        const attack = boss.activeAttack;
+        if (!attack) return;
+        const elapsed = now - attack.startTime;
+        if (attack.type === 'petrify') {
+          const startAngle = attack.angle - boss.coneHalfAngle;
+          const endAngle = attack.angle + boss.coneHalfAngle;
+          ctx.save();
           ctx.beginPath();
           ctx.moveTo(boss.x, boss.y);
-          ctx.arc(boss.x, boss.y, boss.coneRange * progress, startAngle, endAngle);
+          ctx.arc(boss.x, boss.y, boss.coneRange, startAngle, endAngle);
           ctx.closePath();
-          ctx.fillStyle = 'rgba(195, 205, 185, 0.25)';
-          ctx.fill();
-        } else {
-          ctx.fillStyle = 'rgba(220, 225, 215, 0.65)';
-          ctx.fill();
+          if (!attack.applied) {
+            const progress = Math.min(elapsed / boss.petrifyCastDuration, 1);
+            ctx.fillStyle = `rgba(180, 190, 175, ${0.12 + progress * 0.25})`;
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(210, 220, 200, 0.8)';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(boss.x, boss.y);
+            ctx.arc(boss.x, boss.y, boss.coneRange * progress, startAngle, endAngle);
+            ctx.closePath();
+            ctx.fillStyle = 'rgba(195, 205, 185, 0.25)';
+            ctx.fill();
+          } else {
+            ctx.fillStyle = 'rgba(220, 225, 215, 0.65)';
+            ctx.fill();
+          }
+          ctx.restore();
+          return;
         }
+
+        const eye = getBossEyePosition();
+        if (attack.type === 'sweepLaser') {
+          const endX = boss.x + Math.cos(boss.facingAngle) * boss.sweepLength;
+          const endY = boss.y + Math.sin(boss.facingAngle) * boss.sweepLength;
+          if (elapsed < boss.sweepChargeDuration) {
+            const progress = elapsed / boss.sweepChargeDuration;
+            ctx.save();
+            ctx.setLineDash([8, 6]);
+            ctx.beginPath();
+            ctx.moveTo(eye.x, eye.y);
+            ctx.lineTo(endX, endY);
+            ctx.strokeStyle = `rgba(255, 80, 60, ${0.4 + progress * 0.55})`;
+            ctx.lineWidth = 2 + progress * 4;
+            ctx.stroke();
+            ctx.restore();
+            return;
+          }
+          drawBossLaser(eye.x, eye.y, boss.facingAngle, boss.sweepLength, '#ff4d4d', boss.sweepBeamWidth, 'rgba(255, 80, 60, 0.35)');
+          return;
+        }
+
+        const trackingEndsAt = boss.snipeTrackDuration;
+        const chargeEndsAt = trackingEndsAt + boss.snipeChargeDuration;
+        if (elapsed < trackingEndsAt) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(eye.x, eye.y);
+          ctx.lineTo(attack.lockedPoint.x, attack.lockedPoint.y);
+          ctx.strokeStyle = 'rgba(255, 183, 3, 0.85)';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.restore();
+        } else if (elapsed < chargeEndsAt) {
+          const progress = (elapsed - trackingEndsAt) / boss.snipeChargeDuration;
+          const endX = boss.x + Math.cos(attack.lockedAngle) * boss.snipeMaxLength;
+          const endY = boss.y + Math.sin(attack.lockedAngle) * boss.snipeMaxLength;
+          ctx.save();
+          ctx.setLineDash([8, 6]);
+          ctx.beginPath();
+          ctx.moveTo(eye.x, eye.y);
+          ctx.lineTo(endX, endY);
+          ctx.strokeStyle = `rgba(255, 120, 40, ${0.45 + progress * 0.5})`;
+          ctx.lineWidth = 2 + progress * 4;
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.beginPath();
+          ctx.arc(attack.lockedPoint.x, attack.lockedPoint.y, 14 * (1.2 - progress * 0.5), 0, Math.PI * 2);
+          ctx.strokeStyle = '#ffb703';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          drawBossLaser(eye.x, eye.y, attack.lockedAngle, boss.snipeMaxLength, '#ff6b00', boss.snipeBeamWidth, 'rgba(255, 140, 0, 0.4)');
+        }
+      }
+
+      function drawBossEye() {
+        ctx.save();
+        ctx.translate(boss.x, boss.y);
+        ctx.rotate(boss.facingAngle);
+        const eyeX = boss.radius - 16;
+        ctx.beginPath();
+        ctx.ellipse(eyeX, 0, 10, 13, 0, 0, Math.PI * 2);
+        ctx.fillStyle = '#f8f9fa';
+        ctx.fill();
+        ctx.strokeStyle = '#1b1b20';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        const pupilColor = boss.activeAttack?.type === 'petrify'
+          ? '#d9ed92'
+          : boss.activeAttack?.type === 'sweepLaser'
+            ? '#ff2a2a'
+            : boss.activeAttack?.type === 'snipeLaser'
+              ? '#ff8800'
+              : '#1b1b20';
+        ctx.beginPath();
+        ctx.ellipse(eyeX + 4, 0, 4.5, 6.5, 0, 0, Math.PI * 2);
+        ctx.fillStyle = pupilColor;
+        ctx.fill();
         ctx.restore();
       }
 
       function drawBoss(now) {
-        drawBossCone(now);
-        const cooldownProgress = Math.min((now - boss.lastCastTime) / boss.cooldown, 1);
+        ctx.save();
+        ctx.beginPath();
+        ctx.setLineDash([6, 6]);
+        ctx.arc(boss.x, boss.y, boss.sweepLength, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.restore();
+        drawBossAttack(now);
+        const cooldownProgress = Math.min((now - boss.lastPetrifyTime) / boss.petrifyCooldown, 1);
         ctx.beginPath();
         ctx.arc(boss.x, boss.y, boss.radius + 10, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * cooldownProgress);
-        ctx.strokeStyle = '#adb5bd';
+        ctx.strokeStyle = cooldownProgress >= 1 ? '#d9ed92' : '#adb5bd';
         ctx.lineWidth = 4;
         ctx.stroke();
         ctx.beginPath();
         ctx.arc(boss.x, boss.y, boss.radius, 0, Math.PI * 2);
         ctx.fillStyle = boss.color;
         ctx.fill();
+        drawBossEye();
       }
 
       function updateProjectiles(deltaSeconds) {

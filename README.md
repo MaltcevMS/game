@@ -12,4 +12,6 @@ The Render free plan may spin down while idle, so the first connection after ina
 
 ## Scenes
 
-The host can open the **Scenes** explorer to search and switch the shared game area. Scene definitions are listed in `SCENES` in `index.html`; add a scene there and handle its appearance in `draw()` to extend the explorer. Scene changes are broadcast by the host, so connected players transition together without reconnecting.
+Any player can open the **Scenes** explorer to search and switch the game area. In solo play, scene changes apply locally; in a multiplayer room, clients request the change and the host broadcasts it to everyone, so the group transitions together without reconnecting. Scene definitions are listed in `SCENES` in `index.html`; add a scene there and handle its appearance in `draw()` to extend the explorer. The center boss tracks players with its eye, uses a petrifying cone and rotating laser when players are in range, and fires a tracking laser at distant players.
+
+Element charge reaches maximum in 0.4 seconds.
