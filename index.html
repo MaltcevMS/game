@@ -8,17 +8,75 @@
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
     body {
-      width: 100vw;
+      width: 100%;
       height: 100dvh;
       overflow: hidden;
       display: grid;
+      grid-template-columns: 0 minmax(0, 1fr);
       grid-template-rows: minmax(0, 1fr) auto;
-      gap: 12px;
-      padding: 24px 20px max(14px, env(safe-area-inset-bottom));
+      gap: 8px 12px;
+      padding: 10px 12px max(10px, env(safe-area-inset-bottom));
       background: #12141a;
       color: #f1f5f9;
       user-select: none;
     }
+    body.feature-explorer-visible { grid-template-columns: 240px minmax(0, 1fr); }
+    body.feature-explorer-collapsed { grid-template-columns: 0 minmax(0, 1fr); }
+    .feature-explorer {
+      grid-column: 1;
+      grid-row: 1 / 3;
+      min-width: 0;
+      min-height: 0;
+      overflow: auto;
+      padding: 12px;
+      border: 1px solid #2e3444;
+      border-radius: 10px;
+      background: #1e222d;
+    }
+    .feature-explorer[hidden] { display: none; }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+    }
+    .explorer-search {
+      width: 100%;
+      margin-bottom: 12px;
+      font-family: inherit;
+    }
+    .explorer-folder {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      width: 100%;
+      padding: 10px;
+      background: #272d3a;
+      text-align: left;
+    }
+    .explorer-folder:hover { background: #343c4d; }
+    .folder-chevron {
+      display: inline-block;
+      transition: transform 120ms ease;
+    }
+    .explorer-folder[aria-expanded="true"] .folder-chevron { transform: rotate(90deg); }
+    .scene-list {
+      display: grid;
+      gap: 6px;
+      margin: 7px 0 0 18px;
+      padding-left: 10px;
+      border-left: 1px solid #475569;
+    }
+    .scene-list[hidden] { display: none; }
+    .scene-button {
+      width: 100%;
+      background: #334155;
+      text-align: left;
+    }
+    .scene-button[aria-current="true"] { background: #2563eb; }
+    .scene-list:empty { display: none; }
     .menu-trigger {
       flex: 0 0 auto;
     }
@@ -87,6 +145,8 @@
       align-items: center;
       justify-content: center;
       gap: 12px;
+      grid-column: 2;
+      grid-row: 2;
       justify-self: center;
       max-width: 100%;
       padding: 8px 10px;
@@ -112,10 +172,13 @@
     button.element-button.earth:hover { background: #16a34a; }
     .element-button[aria-pressed="true"] { border-color: #f8fafc; }
     @media (max-width: 560px) {
-      body { padding-right: 10px; padding-left: 10px; }
+      body { padding-right: 8px; padding-left: 8px; }
+      body.feature-explorer-visible { grid-template-columns: minmax(150px, 42vw) minmax(0, 1fr); }
+      .feature-explorer { padding: 8px; }
       .bottom-panel { gap: 6px; padding: 7px; }
       .element-panel { gap: 5px; }
       .element-button { min-width: 0; padding: 8px 9px; font-size: 13px; }
+      .bottom-panel > button { padding: 8px 9px; font-size: 13px; }
     }
     input {
       width: 170px;
@@ -138,6 +201,9 @@
     }
     #status { color: #94a3b8; font-size: 13px; }
     .arena-stage {
+      position: relative;
+      grid-column: 2;
+      grid-row: 1;
       display: grid;
       place-items: center;
       min-width: 0;
@@ -159,11 +225,26 @@
   </style>
 </head>
 <body>
+  <aside id="featureExplorer" class="feature-explorer" aria-label="Scene explorer" hidden>
+    <label class="sr-only" for="sceneSearch">Search scenes</label>
+    <input id="sceneSearch" class="explorer-search" type="search" placeholder="Search scenes" />
+    <button id="bossesFolder" class="explorer-folder" aria-expanded="true" aria-controls="bossesScenes">
+      <span class="folder-chevron" aria-hidden="true">›</span>
+      <span>Bosses</span>
+    </button>
+    <div id="bossesScenes" class="scene-list"></div>
+    <button id="roomsFolder" class="explorer-folder" aria-expanded="true" aria-controls="roomsScenes">
+      <span class="folder-chevron" aria-hidden="true">›</span>
+      <span>Rooms</span>
+    </button>
+    <div id="roomsScenes" class="scene-list"></div>
+  </aside>
   <div id="arenaStage" class="arena-stage">
     <canvas id="gameCanvas" width="960" height="540" aria-label="Elemental Arena game" tabindex="0"></canvas>
   </div>
   <div class="bottom-panel">
     <button id="menuBtn" class="menu-trigger" aria-expanded="true" aria-controls="gameMenu">Menu</button>
+    <button id="scenePanelBtn" class="secondary" aria-expanded="false" aria-controls="featureExplorer" hidden>Scenes</button>
     <div class="element-panel" role="group" aria-label="Select projectile element">
       <button id="fireElementBtn" class="element-button fire" aria-pressed="true">1 - Fire</button>
       <button id="waterElementBtn" class="element-button water" aria-pressed="false">2 - Water</button>
@@ -200,6 +281,13 @@
       const menuBtn = document.getElementById('menuBtn');
       const menuOverlay = document.getElementById('gameMenu');
       const closeMenuBtn = document.getElementById('closeMenuBtn');
+      const featureExplorer = document.getElementById('featureExplorer');
+      const sceneSearch = document.getElementById('sceneSearch');
+      const bossesFolder = document.getElementById('bossesFolder');
+      const bossesScenes = document.getElementById('bossesScenes');
+      const roomsFolder = document.getElementById('roomsFolder');
+      const roomsScenes = document.getElementById('roomsScenes');
+      const scenePanelBtn = document.getElementById('scenePanelBtn');
 
       const PLAYER_SIZE = 44;
       const MOVE_SPEED = 240;
@@ -212,6 +300,10 @@
       const WORLD_UPDATE_MS = 100;
       const ELEMENT_COLORS = Object.freeze({ fire: '#ef4444', water: '#3b82f6', earth: '#22c55e' });
       const ELEMENT_ORDER = Object.keys(ELEMENT_COLORS);
+      const SCENES = Object.freeze([
+        { id: 'gorgona', name: 'Gorgona', folder: 'Bosses' },
+        { id: 'arena', name: 'Arena', folder: 'Rooms' }
+      ]);
       const MOVEMENT_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
       const boss = {
         x: canvas.width / 2,
@@ -245,6 +337,7 @@
       let hostConn = null;
       let isHost = false;
       let myId = 'local';
+      let activeSceneId = 'arena';
       let selectedElement = 'fire';
       let menuOpen = true;
       let chargeStartedAt = null;
@@ -287,6 +380,73 @@
         const width = Math.min(arenaStage.clientWidth, arenaStage.clientHeight * aspectRatio);
         canvas.style.width = `${width}px`;
         canvas.style.height = `${width / aspectRatio}px`;
+      }
+
+      function setSceneExplorerVisible(visible) {
+        featureExplorer.hidden = !visible;
+        scenePanelBtn.hidden = !visible;
+        document.body.classList.toggle('feature-explorer-visible', visible);
+        if (!visible) document.body.classList.remove('feature-explorer-collapsed');
+        requestAnimationFrame(fitArena);
+      }
+
+      function renderSceneExplorer() {
+        const query = sceneSearch.value.trim().toLocaleLowerCase();
+        for (const [folder, folderButton, sceneList] of [
+          ['Bosses', bossesFolder, bossesScenes],
+          ['Rooms', roomsFolder, roomsScenes]
+        ]) {
+          const filteredScenes = SCENES.filter((scene) =>
+            scene.folder === folder && scene.name.toLocaleLowerCase().includes(query)
+          );
+          sceneList.replaceChildren(...filteredScenes.map((scene) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'scene-button';
+            button.textContent = scene.name;
+            button.setAttribute('aria-current', String(scene.id === activeSceneId));
+            button.addEventListener('click', () => changeScene(scene.id));
+            return button;
+          }));
+          folderButton.hidden = filteredScenes.length === 0;
+          sceneList.hidden = filteredScenes.length === 0 || folderButton.getAttribute('aria-expanded') !== 'true';
+        }
+      }
+
+      function applyScene(sceneId) {
+        if (!SCENES.some((scene) => scene.id === sceneId)) return false;
+        activeSceneId = sceneId;
+        renderSceneExplorer();
+        return true;
+      }
+
+      function changeScene(sceneId) {
+        if (!isHost || sceneId === activeSceneId || !applyScene(sceneId)) return;
+        const now = performance.now();
+        chargeStartedAt = null;
+        setElementSelectionLocked(false);
+        projectiles.clear();
+        boss.activeCast = null;
+        boss.lastCastTime = now;
+        const orderedPlayers = Array.from(players.values());
+        orderedPlayers.forEach((player, index) => {
+          const angle = Math.PI * 2 * index / Math.max(orderedPlayers.length, 1);
+          const distance = boss.radius + PLAYER_HIT_RADIUS + PLAYER_SIZE;
+          player.x = canvas.width / 2 + Math.cos(angle) * distance;
+          player.y = canvas.height / 2 + Math.sin(angle) * distance;
+          player.petrifiedUntil = 0;
+          player.comboElements = [];
+          player.isCharging = false;
+          player.chargeRatio = 0;
+        });
+        broadcastWorldState();
+      }
+
+      function setSceneExplorerCollapsed(collapsed) {
+        document.body.classList.toggle('feature-explorer-collapsed', collapsed);
+        scenePanelBtn.setAttribute('aria-expanded', String(!collapsed));
+        scenePanelBtn.textContent = collapsed ? 'Scenes' : 'Hide scenes';
+        requestAnimationFrame(fitArena);
       }
 
       function setMenuOpen(open) {
@@ -337,6 +497,7 @@
         const now = performance.now();
         return {
           type: 'world',
+          sceneId: activeSceneId,
           players: Array.from(players.values(), (player) => ({
             id: player.id,
             x: player.x,
@@ -369,12 +530,12 @@
       function acceptPlayerState(playerId, message) {
         const player = players.get(playerId);
         if (!player || !Number.isFinite(message.x) || !Number.isFinite(message.y) || !Number.isFinite(message.angle)) return;
+        if (player.petrifiedUntil > performance.now()) return;
         if (Object.hasOwn(ELEMENT_COLORS, message.chargeElement)) player.chargeElement = message.chargeElement;
         if (typeof message.isCharging === 'boolean') player.isCharging = message.isCharging;
         if (Number.isFinite(message.chargeRatio)) player.chargeRatio = Math.max(0, Math.min(1, message.chargeRatio));
         if (!player.isCharging) player.chargeRatio = 0;
         player.angle = message.angle;
-        if (player.petrifiedUntil > performance.now()) return;
         player.x = Math.max(PLAYER_SIZE / 2, Math.min(canvas.width - PLAYER_SIZE / 2, message.x));
         player.y = Math.max(PLAYER_SIZE / 2, Math.min(canvas.height - PLAYER_SIZE / 2, message.y));
       }
@@ -469,6 +630,12 @@
         for (const player of players.values()) {
           if (isPlayerInBossCone(player, coneAngle)) {
             player.petrifiedUntil = Math.max(player.petrifiedUntil, now + boss.stunDuration);
+            player.isCharging = false;
+            player.chargeRatio = 0;
+            if (player.id === myId) {
+              chargeStartedAt = null;
+              setElementSelectionLocked(false);
+            }
           }
         }
       }
@@ -562,6 +729,11 @@
         setElementSelectionLocked(false);
         const player = players.get(myId);
         if (!player) return;
+        if (isPetrified(player, performance.now())) {
+          player.isCharging = false;
+          player.chargeRatio = 0;
+          return;
+        }
         player.chargeElement = selectedElement;
         player.isCharging = true;
         player.chargeRatio = chargeRatio;
@@ -592,6 +764,7 @@
         if (message.type === 'fire' && players.has(connection.peer)) {
           const player = players.get(connection.peer);
           if (!Object.hasOwn(ELEMENT_COLORS, message.element) || !Number.isFinite(message.charge)) return;
+          if (isPetrified(player, performance.now())) return;
           player.chargeElement = message.element;
           player.isCharging = true;
           player.chargeRatio = Math.max(0, Math.min(1, message.charge));
@@ -631,12 +804,15 @@
         peer = createPeer(generateShortId());
         peer.on('open', (id) => {
           isHost = true;
+          setSceneExplorerVisible(true);
+          setSceneExplorerCollapsed(false);
           const localPlayer = players.get(myId);
           players.clear();
           myId = id;
           localPlayer.id = id;
           players.set(myId, localPlayer);
           hasAuthoritativePlayerState = true;
+          renderSceneExplorer();
           roomCodeDisplay.textContent = id;
           roomCodeDisplay.hidden = false;
           copyBtn.hidden = false;
@@ -649,6 +825,7 @@
           setStatus(`Error: ${error.type}`);
           setNetworkUiLocked(false);
           isHost = false;
+          setSceneExplorerVisible(false);
         });
       }
 
@@ -681,6 +858,12 @@
           });
           hostConn.on('data', (message) => {
             if (!message || message.type !== 'world' || !Array.isArray(message.players)) return;
+            const sceneChanged = typeof message.sceneId === 'string'
+              && message.sceneId !== activeSceneId && applyScene(message.sceneId);
+            if (sceneChanged) {
+              chargeStartedAt = null;
+              setElementSelectionLocked(false);
+            }
             const now = performance.now();
             for (const remotePlayer of message.players) {
               if (!remotePlayer || typeof remotePlayer.id !== 'string') continue;
@@ -692,7 +875,7 @@
               if (remotePlayer.id === myId) {
                 const localPlayer = players.get(myId);
                 if (localPlayer) {
-                  if (!hasAuthoritativePlayerState) {
+                  if (!hasAuthoritativePlayerState || sceneChanged) {
                     localPlayer.x = remotePlayer.x;
                     localPlayer.y = remotePlayer.y;
                     localPlayer.angle = remotePlayer.angle;
@@ -700,6 +883,12 @@
                   }
                   localPlayer.petrifiedUntil = now + petrifiedFor;
                   localPlayer.comboElements = comboElements;
+                  if (petrifiedFor > 0) {
+                    chargeStartedAt = null;
+                    localPlayer.isCharging = false;
+                    localPlayer.chargeRatio = 0;
+                    setElementSelectionLocked(false);
+                  }
                 }
                 continue;
               }
@@ -754,6 +943,20 @@
       joinBtn.addEventListener('click', startJoining);
       menuBtn.addEventListener('click', () => setMenuOpen(!menuOpen));
       closeMenuBtn.addEventListener('click', () => setMenuOpen(false));
+      sceneSearch.addEventListener('input', renderSceneExplorer);
+      bossesFolder.addEventListener('click', () => {
+        const expanded = bossesFolder.getAttribute('aria-expanded') !== 'true';
+        bossesFolder.setAttribute('aria-expanded', String(expanded));
+        bossesScenes.hidden = !expanded;
+      });
+      roomsFolder.addEventListener('click', () => {
+        const expanded = roomsFolder.getAttribute('aria-expanded') !== 'true';
+        roomsFolder.setAttribute('aria-expanded', String(expanded));
+        roomsScenes.hidden = !expanded;
+      });
+      scenePanelBtn.addEventListener('click', () => {
+        setSceneExplorerCollapsed(!document.body.classList.contains('feature-explorer-collapsed'));
+      });
       menuOverlay.addEventListener('click', (event) => {
         if (event.target === menuOverlay) setMenuOpen(false);
       });
@@ -795,6 +998,8 @@
       canvas.addEventListener('pointerdown', (event) => {
         canvas.focus();
         if (event.button !== 0 || chargeStartedAt !== null) return;
+        const player = players.get(myId);
+        if (player && isPetrified(player, performance.now())) return;
         chargeStartedAt = performance.now();
         setElementSelectionLocked(true);
         if (canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId);
@@ -821,8 +1026,8 @@
       function updatePlayer(deltaSeconds, now) {
         const player = players.get(myId);
         if (!player) return;
-        player.angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
         if (isPetrified(player, now)) return;
+        player.angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
         const horizontal = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft'));
         const vertical = Number(keys.has('KeyS') || keys.has('ArrowDown')) - Number(keys.has('KeyW') || keys.has('ArrowUp'));
         const length = Math.hypot(horizontal, vertical) || 1;
@@ -971,7 +1176,10 @@
 
       function draw(now) {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.strokeStyle = '#252a36';
+        const gorgona = activeSceneId === 'gorgona';
+        ctx.fillStyle = gorgona ? '#211722' : '#181b24';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.strokeStyle = gorgona ? '#3d2937' : '#252a36';
         ctx.lineWidth = 1;
         for (let x = 30; x < canvas.width; x += 60) {
           ctx.beginPath();
@@ -984,6 +1192,30 @@
           ctx.moveTo(0, y);
           ctx.lineTo(canvas.width, y);
           ctx.stroke();
+        }
+        if (gorgona) {
+          ctx.save();
+          ctx.strokeStyle = '#5b3b4d';
+          ctx.lineWidth = 3;
+          for (let radius = 110; radius <= 350; radius += 80) {
+            ctx.beginPath();
+            ctx.arc(canvas.width / 2, canvas.height / 2, radius, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.fillStyle = '#493343';
+          for (const [x, y] of [
+            [90, 90], [canvas.width - 90, 90],
+            [90, canvas.height - 90], [canvas.width - 90, canvas.height - 90]
+          ]) {
+            ctx.fillRect(x - 10, y - 28, 20, 56);
+            ctx.fillRect(x - 16, y - 30, 32, 6);
+          }
+          ctx.restore();
+          ctx.fillStyle = '#fda4af';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'top';
+          ctx.font = '600 16px system-ui, sans-serif';
+          ctx.fillText('BOSSES / GORGONA', 18, 14);
         }
         drawBoss(now);
         for (const player of players.values()) {
