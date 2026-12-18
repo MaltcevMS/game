@@ -8,17 +8,55 @@
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
     body {
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 14px;
-      padding: 18px;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
       background: #12141a;
       color: #f1f5f9;
       user-select: none;
     }
+    .menu-trigger {
+      position: fixed;
+      z-index: 3;
+      top: 14px;
+      left: 14px;
+    }
+    .menu-overlay {
+      position: fixed;
+      z-index: 5;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      overflow-y: auto;
+      padding: 18px;
+      background: rgba(8, 10, 15, 0.78);
+      backdrop-filter: blur(5px);
+    }
+    .menu-overlay[hidden] { display: none; }
+    .menu-dialog {
+      width: min(720px, 100%);
+      padding: 22px;
+      border: 1px solid #3b4355;
+      border-radius: 14px;
+      background: #1e222d;
+      box-shadow: 0 18px 56px rgba(0, 0, 0, 0.65);
+    }
+    .menu-heading {
+      margin-bottom: 16px;
+      color: #f1f5f9;
+      font-size: 22px;
+      text-align: center;
+    }
+    .menu-dialog .panel {
+      justify-content: center;
+      width: 100%;
+    }
+    .menu-close {
+      display: block;
+      margin: 16px auto 0;
+      background: #334155;
+    }
+    .menu-close:hover { background: #475569; }
     .panel {
       display: flex;
       flex-wrap: wrap;
@@ -43,6 +81,11 @@
     button.secondary { background: #334155; }
     button.secondary:hover { background: #475569; }
     .element-panel {
+      position: fixed;
+      z-index: 2;
+      bottom: max(14px, env(safe-area-inset-bottom));
+      left: 50%;
+      transform: translateX(-50%);
       display: flex;
       flex-wrap: wrap;
       justify-content: center;
@@ -83,12 +126,15 @@
       font-size: 14px;
     }
     #status { color: #94a3b8; font-size: 13px; }
-    .help { color: #94a3b8; font-size: 13px; text-align: center; }
     canvas {
-      width: min(900px, 100%);
-      height: auto;
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      width: min(100vw, 150vh);
+      height: min(100vh, 66.6667vw);
+      transform: translate(-50%, -50%);
       border: 2px solid #2e3444;
-      border-radius: 12px;
+      border-radius: 8px;
       background: #181b24;
       box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
       cursor: crosshair;
@@ -97,22 +143,28 @@
   </style>
 </head>
 <body>
-  <div class="panel">
-    <button id="hostBtn">Host Game</button>
-    <span id="roomCodeDisplay" class="code-badge" hidden></span>
-    <button id="copyBtn" class="secondary" hidden>Copy</button>
-    <span aria-hidden="true" style="color:#475569;">|</span>
-    <input id="joinInput" type="text" placeholder="Enter Room Code" aria-label="Room code" />
-    <button id="joinBtn">Join</button>
-    <span id="status" role="status">Offline (Solo Sandbox)</span>
-  </div>
+  <button id="menuBtn" class="menu-trigger" aria-expanded="true" aria-controls="gameMenu">Menu</button>
   <canvas id="gameCanvas" width="900" height="600" aria-label="Elemental Arena game" tabindex="0"></canvas>
   <div class="element-panel" role="group" aria-label="Select projectile element">
     <button id="fireElementBtn" class="element-button fire" aria-pressed="true">1 - Fire</button>
     <button id="waterElementBtn" class="element-button water" aria-pressed="false">2 - Water</button>
     <button id="earthElementBtn" class="element-button earth" aria-pressed="false">3 - Earth</button>
   </div>
-  <p class="help">Move with WASD or arrow keys. Press 1/2/3 to select an element. Aim with your mouse; hold and release left-click to charge and fire.</p>
+  <div id="gameMenu" class="menu-overlay" role="presentation">
+    <section class="menu-dialog" role="dialog" aria-modal="true" aria-labelledby="menuTitle">
+      <h1 id="menuTitle" class="menu-heading">Elemental Arena</h1>
+      <div class="panel">
+        <button id="hostBtn">Host Game</button>
+        <span id="roomCodeDisplay" class="code-badge" hidden></span>
+        <button id="copyBtn" class="secondary" hidden>Copy</button>
+        <span aria-hidden="true" style="color:#475569;">|</span>
+        <input id="joinInput" type="text" placeholder="Enter Room Code" aria-label="Room code" />
+        <button id="joinBtn">Join</button>
+        <span id="status" role="status">Offline (Solo Sandbox)</span>
+      </div>
+      <button id="closeMenuBtn" class="menu-close">Close Menu</button>
+    </section>
+  </div>
 
   <script>
     (() => {
@@ -124,6 +176,9 @@
       const roomCodeDisplay = document.getElementById('roomCodeDisplay');
       const copyBtn = document.getElementById('copyBtn');
       const statusEl = document.getElementById('status');
+      const menuBtn = document.getElementById('menuBtn');
+      const menuOverlay = document.getElementById('gameMenu');
+      const closeMenuBtn = document.getElementById('closeMenuBtn');
 
       const PLAYER_SIZE = 44;
       const MOVE_SPEED = 240;
@@ -169,6 +224,7 @@
       let isHost = false;
       let myId = 'local';
       let selectedElement = 'fire';
+      let menuOpen = true;
       let chargeStartedAt = null;
       let hasAuthoritativePlayerState = false;
       let lastNetworkUpdate = 0;
@@ -198,6 +254,18 @@
 
       function setStatus(message) {
         statusEl.textContent = message;
+      }
+
+      function setMenuOpen(open) {
+        menuOpen = open;
+        menuOverlay.hidden = !open;
+        menuBtn.setAttribute('aria-expanded', String(open));
+        if (open) {
+          keys.clear();
+          closeMenuBtn.focus();
+        } else {
+          canvas.focus();
+        }
       }
 
       function selectElement(element) {
@@ -534,6 +602,11 @@
 
       hostBtn.addEventListener('click', startHosting);
       joinBtn.addEventListener('click', startJoining);
+      menuBtn.addEventListener('click', () => setMenuOpen(!menuOpen));
+      closeMenuBtn.addEventListener('click', () => setMenuOpen(false));
+      menuOverlay.addEventListener('click', (event) => {
+        if (event.target === menuOverlay) setMenuOpen(false);
+      });
       for (const [element, button] of Object.entries(elementButtons)) {
         button.addEventListener('click', () => selectElement(element));
       }
@@ -551,10 +624,16 @@
       });
 
       window.addEventListener('keydown', (event) => {
+        if (event.code === 'Escape') {
+          event.preventDefault();
+          setMenuOpen(!menuOpen);
+          return;
+        }
         const target = event.target;
         if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
         const element = { Digit1: 'fire', Digit2: 'water', Digit3: 'earth' }[event.code];
         if (element) selectElement(element);
+        if (menuOpen) return;
         if (MOVEMENT_KEYS.has(event.code)) event.preventDefault();
         keys.add(event.code);
       });
@@ -584,6 +663,7 @@
         if (event.button === 0) finishCharge();
       });
       window.addEventListener('pointercancel', finishCharge);
+      setMenuOpen(true);
 
       function updatePlayer(deltaSeconds, now) {
         const player = players.get(myId);
