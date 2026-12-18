@@ -319,10 +319,12 @@
         ctx.fillStyle = '#e2e8f0';
         ctx.textAlign = 'center';
         if (player.id === myId) {
-          ctx.font = '600 14px system-ui, sans-serif';
-          ctx.fillText(String(player.hp), player.x, player.y - PLAYER_SIZE / 2 - 8);
+          ctx.font = '700 22px system-ui, sans-serif';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(String(player.hp), player.x, player.y);
         } else {
           ctx.font = '12px system-ui, sans-serif';
+          ctx.textBaseline = 'alphabetic';
           ctx.fillText(player.id.slice(0, 12), player.x, player.y + PLAYER_SIZE / 2 + 16);
         }
       }
