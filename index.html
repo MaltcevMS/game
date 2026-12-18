@@ -100,14 +100,21 @@
 
       const PLAYER_SIZE = 44;
       const MOVE_SPEED = 240;
+      const PROJECTILE_RADIUS = 8;
+      const PROJECTILE_SPEED = 520;
+      const PROJECTILE_LIFETIME = 2.5;
+      const FIRE_COOLDOWN_MS = 250;
       const NETWORK_UPDATE_MS = 50;
       const WORLD_UPDATE_MS = 100;
       const MOVEMENT_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
       const peerServerHost = new URLSearchParams(window.location.search).get('peerServer')
         || 'maltcevms-elemental-arena-peer.onrender.com';
       const players = new Map();
+      const projectiles = new Map();
       const clientConns = new Map();
       const keys = new Set();
+      const lastFiredAt = new Map();
+      const shotCounters = new Map();
       const mouse = { x: canvas.width / 2, y: canvas.height / 2 };
       let peer = null;
       let hostConn = null;
@@ -115,6 +122,7 @@
       let myId = 'local';
       let lastNetworkUpdate = 0;
       let lastWorldUpdate = 0;
+      let lastShotRequest = -Infinity;
       let previousFrame = performance.now();
 
       function createPlayer(id) {
@@ -155,7 +163,8 @@
       function getWorldState() {
         return {
           type: 'world',
-          players: Array.from(players.values(), ({ id, x, y, angle, hp }) => ({ id, x, y, angle, hp }))
+          players: Array.from(players.values(), ({ id, x, y, angle, hp }) => ({ id, x, y, angle, hp })),
+          projectiles: Array.from(projectiles.values(), ({ id, x, y, vx, vy, life }) => ({ id, x, y, vx, vy, life }))
         };
       }
 
@@ -172,10 +181,53 @@
         player.angle = message.angle;
       }
 
+      function spawnProjectile(player) {
+        const now = performance.now();
+        if (!player || now - (lastFiredAt.get(player.id) ?? -Infinity) < FIRE_COOLDOWN_MS) return false;
+        lastFiredAt.set(player.id, now);
+
+        const shotNumber = (shotCounters.get(player.id) ?? 0) + 1;
+        shotCounters.set(player.id, shotNumber);
+        const directionX = Math.cos(player.angle);
+        const directionY = Math.sin(player.angle);
+        const distance = PLAYER_SIZE / 2 + PROJECTILE_RADIUS;
+        const id = `${player.id}:${shotNumber}`;
+        projectiles.set(id, {
+          id,
+          x: player.x + directionX * distance,
+          y: player.y + directionY * distance,
+          vx: directionX * PROJECTILE_SPEED,
+          vy: directionY * PROJECTILE_SPEED,
+          life: PROJECTILE_LIFETIME
+        });
+        return true;
+      }
+
+      function requestProjectile() {
+        const player = players.get(myId);
+        if (!player) return;
+        if (isHost) {
+          if (spawnProjectile(player)) broadcastWorldState();
+          return;
+        }
+        if (hostConn) {
+          const now = performance.now();
+          if (now - lastShotRequest < FIRE_COOLDOWN_MS) return;
+          lastShotRequest = now;
+          send(hostConn, { type: 'fire' });
+          return;
+        }
+        spawnProjectile(player);
+      }
+
       function handleHostMessage(connection, message) {
         if (!message || typeof message !== 'object') return;
         if (message.type === 'state' && players.has(connection.peer)) {
           acceptPlayerState(connection.peer, message);
+          return;
+        }
+        if (message.type === 'fire' && players.has(connection.peer)) {
+          if (spawnProjectile(players.get(connection.peer))) broadcastWorldState();
           return;
         }
         if (message.type === 'ready') send(connection, getWorldState());
@@ -263,6 +315,14 @@
             for (const id of players.keys()) {
               if (id !== myId && !message.players.some((player) => player && player.id === id)) players.delete(id);
             }
+            if (Array.isArray(message.projectiles)) {
+              projectiles.clear();
+              for (const projectile of message.projectiles) {
+                if (!projectile || typeof projectile.id !== 'string'
+                  || ![projectile.x, projectile.y, projectile.vx, projectile.vy, projectile.life].every(Number.isFinite)) continue;
+                projectiles.set(projectile.id, projectile);
+              }
+            }
           });
           hostConn.on('close', () => {
             hostConn = null;
@@ -301,7 +361,10 @@
       });
       window.addEventListener('keyup', (event) => keys.delete(event.code));
       window.addEventListener('blur', () => keys.clear());
-      canvas.addEventListener('pointerdown', () => canvas.focus());
+      canvas.addEventListener('pointerdown', (event) => {
+        canvas.focus();
+        if (event.button === 0) requestProjectile();
+      });
       canvas.addEventListener('mousemove', (event) => {
         const bounds = canvas.getBoundingClientRect();
         mouse.x = (event.clientX - bounds.left) * canvas.width / bounds.width;
@@ -339,6 +402,18 @@
         }
       }
 
+      function updateProjectiles(deltaSeconds) {
+        for (const [id, projectile] of projectiles) {
+          projectile.x += projectile.vx * deltaSeconds;
+          projectile.y += projectile.vy * deltaSeconds;
+          projectile.life -= deltaSeconds;
+          if (projectile.life <= 0 || projectile.x < -PROJECTILE_RADIUS
+            || projectile.x > canvas.width + PROJECTILE_RADIUS
+            || projectile.y < -PROJECTILE_RADIUS
+            || projectile.y > canvas.height + PROJECTILE_RADIUS) projectiles.delete(id);
+        }
+      }
+
       function draw() {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.strokeStyle = '#252a36';
@@ -355,6 +430,12 @@
           ctx.lineTo(canvas.width, y);
           ctx.stroke();
         }
+        ctx.fillStyle = '#ef4444';
+        for (const projectile of projectiles.values()) {
+          ctx.beginPath();
+          ctx.arc(projectile.x, projectile.y, PROJECTILE_RADIUS, 0, Math.PI * 2);
+          ctx.fill();
+        }
         for (const player of players.values()) drawPlayer(player);
       }
 
@@ -362,6 +443,7 @@
         const deltaSeconds = Math.min((now - previousFrame) / 1000, 0.05);
         previousFrame = now;
         updatePlayer(deltaSeconds);
+        updateProjectiles(deltaSeconds);
         draw();
 
         if (now - lastNetworkUpdate >= NETWORK_UPDATE_MS) {
