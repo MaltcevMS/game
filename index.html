@@ -42,6 +42,27 @@
     button:disabled { background: #334155; cursor: not-allowed; }
     button.secondary { background: #334155; }
     button.secondary:hover { background: #475569; }
+    .element-panel {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border: 1px solid #2e3444;
+      border-radius: 10px;
+      background: #1e222d;
+    }
+    .element-button {
+      min-width: 140px;
+      border: 2px solid transparent;
+    }
+    button.element-button.fire { background: #b91c1c; }
+    button.element-button.fire:hover { background: #dc2626; }
+    button.element-button.water { background: #1d4ed8; }
+    button.element-button.water:hover { background: #2563eb; }
+    button.element-button.earth { background: #15803d; }
+    button.element-button.earth:hover { background: #16a34a; }
+    .element-button[aria-pressed="true"] { border-color: #f8fafc; }
     input {
       width: 170px;
       padding: 8px 10px;
@@ -85,7 +106,12 @@
     <span id="status" role="status">Offline (Solo Sandbox)</span>
   </div>
   <canvas id="gameCanvas" width="900" height="600" aria-label="Elemental Arena game" tabindex="0"></canvas>
-  <p class="help">Move with WASD or arrow keys. Aim with your mouse.</p>
+  <div class="element-panel" role="group" aria-label="Select projectile element">
+    <button id="fireElementBtn" class="element-button fire" aria-pressed="true">1 - Fire</button>
+    <button id="waterElementBtn" class="element-button water" aria-pressed="false">2 - Water</button>
+    <button id="earthElementBtn" class="element-button earth" aria-pressed="false">3 - Earth</button>
+  </div>
+  <p class="help">Move with WASD or arrow keys. Aim with your mouse and left-click to fire.</p>
 
   <script>
     (() => {
@@ -106,6 +132,7 @@
       const FIRE_COOLDOWN_MS = 250;
       const NETWORK_UPDATE_MS = 50;
       const WORLD_UPDATE_MS = 100;
+      const ELEMENT_COLORS = Object.freeze({ fire: '#ef4444', water: '#3b82f6', earth: '#22c55e' });
       const MOVEMENT_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
       const peerServerHost = new URLSearchParams(window.location.search).get('peerServer')
         || 'maltcevms-elemental-arena-peer.onrender.com';
@@ -115,11 +142,17 @@
       const keys = new Set();
       const lastFiredAt = new Map();
       const shotCounters = new Map();
+      const elementButtons = {
+        fire: document.getElementById('fireElementBtn'),
+        water: document.getElementById('waterElementBtn'),
+        earth: document.getElementById('earthElementBtn')
+      };
       const mouse = { x: canvas.width / 2, y: canvas.height / 2 };
       let peer = null;
       let hostConn = null;
       let isHost = false;
       let myId = 'local';
+      let selectedElement = 'fire';
       let lastNetworkUpdate = 0;
       let lastWorldUpdate = 0;
       let lastShotRequest = -Infinity;
@@ -147,6 +180,13 @@
         statusEl.textContent = message;
       }
 
+      function selectElement(element) {
+        selectedElement = element;
+        for (const [name, button] of Object.entries(elementButtons)) {
+          button.setAttribute('aria-pressed', String(name === selectedElement));
+        }
+      }
+
       function generateShortId() {
         return 'arena-' + Math.random().toString(36).substring(2, 7).toUpperCase();
       }
@@ -164,7 +204,7 @@
         return {
           type: 'world',
           players: Array.from(players.values(), ({ id, x, y, angle, hp }) => ({ id, x, y, angle, hp })),
-          projectiles: Array.from(projectiles.values(), ({ id, x, y, vx, vy, life }) => ({ id, x, y, vx, vy, life }))
+          projectiles: Array.from(projectiles.values(), ({ id, x, y, vx, vy, life, element }) => ({ id, x, y, vx, vy, life, element }))
         };
       }
 
@@ -181,9 +221,10 @@
         player.angle = message.angle;
       }
 
-      function spawnProjectile(player) {
+      function spawnProjectile(player, element = selectedElement) {
         const now = performance.now();
-        if (!player || now - (lastFiredAt.get(player.id) ?? -Infinity) < FIRE_COOLDOWN_MS) return false;
+        if (!player || !Object.hasOwn(ELEMENT_COLORS, element)
+          || now - (lastFiredAt.get(player.id) ?? -Infinity) < FIRE_COOLDOWN_MS) return false;
         lastFiredAt.set(player.id, now);
 
         const shotNumber = (shotCounters.get(player.id) ?? 0) + 1;
@@ -198,7 +239,8 @@
           y: player.y + directionY * distance,
           vx: directionX * PROJECTILE_SPEED,
           vy: directionY * PROJECTILE_SPEED,
-          life: PROJECTILE_LIFETIME
+          life: PROJECTILE_LIFETIME,
+          element
         });
         return true;
       }
@@ -207,17 +249,17 @@
         const player = players.get(myId);
         if (!player) return;
         if (isHost) {
-          if (spawnProjectile(player)) broadcastWorldState();
+          if (spawnProjectile(player, selectedElement)) broadcastWorldState();
           return;
         }
         if (hostConn) {
           const now = performance.now();
           if (now - lastShotRequest < FIRE_COOLDOWN_MS) return;
           lastShotRequest = now;
-          send(hostConn, { type: 'fire' });
+          send(hostConn, { type: 'fire', element: selectedElement });
           return;
         }
-        spawnProjectile(player);
+        spawnProjectile(player, selectedElement);
       }
 
       function handleHostMessage(connection, message) {
@@ -227,7 +269,7 @@
           return;
         }
         if (message.type === 'fire' && players.has(connection.peer)) {
-          if (spawnProjectile(players.get(connection.peer))) broadcastWorldState();
+          if (spawnProjectile(players.get(connection.peer), message.element)) broadcastWorldState();
           return;
         }
         if (message.type === 'ready') send(connection, getWorldState());
@@ -319,6 +361,7 @@
               projectiles.clear();
               for (const projectile of message.projectiles) {
                 if (!projectile || typeof projectile.id !== 'string'
+                  || !Object.hasOwn(ELEMENT_COLORS, projectile.element)
                   || ![projectile.x, projectile.y, projectile.vx, projectile.vy, projectile.life].every(Number.isFinite)) continue;
                 projectiles.set(projectile.id, projectile);
               }
@@ -342,6 +385,9 @@
 
       hostBtn.addEventListener('click', startHosting);
       joinBtn.addEventListener('click', startJoining);
+      for (const [element, button] of Object.entries(elementButtons)) {
+        button.addEventListener('click', () => selectElement(element));
+      }
       joinInput.addEventListener('keydown', (event) => {
         if (event.key === 'Enter' && !joinBtn.disabled) startJoining();
       });
@@ -430,8 +476,8 @@
           ctx.lineTo(canvas.width, y);
           ctx.stroke();
         }
-        ctx.fillStyle = '#ef4444';
         for (const projectile of projectiles.values()) {
+          ctx.fillStyle = ELEMENT_COLORS[projectile.element];
           ctx.beginPath();
           ctx.arc(projectile.x, projectile.y, PROJECTILE_RADIUS, 0, Math.PI * 2);
           ctx.fill();
