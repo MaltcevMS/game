@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Elemental Arena - Multiplayer Prototype</title>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      padding: 18px;
+      background: #12141a;
+      color: #f1f5f9;
+      user-select: none;
+    }
+    .panel {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 18px;
+      border: 1px solid #2e3444;
+      border-radius: 10px;
+      background: #1e222d;
+    }
+    button {
+      padding: 8px 14px;
+      border: 0;
+      border-radius: 6px;
+      background: #2563eb;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: #1d4ed8; }
+    button:disabled { background: #334155; cursor: not-allowed; }
+    button.secondary { background: #334155; }
+    button.secondary:hover { background: #475569; }
+    input {
+      width: 170px;
+      padding: 8px 10px;
+      border: 1px solid #334155;
+      border-radius: 6px;
+      background: #0f1117;
+      color: #f8fafc;
+      font-family: monospace;
+      font-size: 14px;
+    }
+    .code-badge {
+      padding: 6px 10px;
+      border: 1px solid #334155;
+      border-radius: 6px;
+      background: #0f1117;
+      color: #4ade80;
+      font-family: monospace;
+      font-size: 14px;
+    }
+    #status { color: #94a3b8; font-size: 13px; }
+    .help { color: #94a3b8; font-size: 13px; text-align: center; }
+    canvas {
+      width: min(900px, 100%);
+      height: auto;
+      border: 2px solid #2e3444;
+      border-radius: 12px;
+      background: #181b24;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      cursor: crosshair;
+    }
+  </style>
+</head>
+<body>
+  <div class="panel">
+    <button id="hostBtn">Host Game</button>
+    <span id="roomCodeDisplay" class="code-badge" hidden></span>
+    <button id="copyBtn" class="secondary" hidden>Copy</button>
+    <span aria-hidden="true" style="color:#475569;">|</span>
+    <input id="joinInput" type="text" placeholder="Enter Room Code" aria-label="Room code" />
+    <button id="joinBtn">Join</button>
+    <span id="status" role="status">Offline (Solo Sandbox)</span>
+  </div>
+  <canvas id="gameCanvas" width="900" height="600" aria-label="Elemental Arena game"></canvas>
+  <p class="help">Move with WASD or arrow keys. Aim with your mouse.</p>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      const hostBtn = document.getElementById('hostBtn');
+      const joinBtn = document.getElementById('joinBtn');
+      const joinInput = document.getElementById('joinInput');
+      const roomCodeDisplay = document.getElementById('roomCodeDisplay');
+      const copyBtn = document.getElementById('copyBtn');
+      const statusEl = document.getElementById('status');
+
+      const PLAYER_SIZE = 44;
+      const MOVE_SPEED = 240;
+      const NETWORK_UPDATE_MS = 50;
+      const WORLD_UPDATE_MS = 100;
+      const players = new Map();
+      const clientConns = new Map();
+      const keys = new Set();
+      const mouse = { x: canvas.width / 2, y: canvas.height / 2 };
+      let peer = null;
+      let hostConn = null;
+      let isHost = false;
+      let myId = 'local';
+      let lastNetworkUpdate = 0;
+      let lastWorldUpdate = 0;
+      let previousFrame = performance.now();
+
+      function createPlayer(id) {
+        return {
+          id,
+          x: canvas.width / 2 + (Math.random() * 120 - 60),
+          y: canvas.height / 2 + (Math.random() * 120 - 60),
+          angle: 0,
+          hp: 10
+        };
+      }
+
+      players.set(myId, createPlayer(myId));
+
+      function setNetworkUiLocked(locked) {
+        hostBtn.disabled = locked;
+        joinBtn.disabled = locked;
+        joinInput.disabled = locked;
+      }
+
+      function setStatus(message) {
+        statusEl.textContent = message;
+      }
+
+      function generateShortId() {
+        return 'arena-' + Math.random().toString(36).substring(2, 7).toUpperCase();
+      }
+
+      function send(connection, message) {
+        if (connection && connection.open) connection.send(message);
+      }
+
+      function getWorldState() {
+        return {
+          type: 'world',
+          players: Array.from(players.values(), ({ id, x, y, angle, hp }) => ({ id, x, y, angle, hp }))
+        };
+      }
+
+      function broadcastWorldState() {
+        const state = getWorldState();
+        for (const connection of clientConns.values()) send(connection, state);
+      }
+
+      function acceptPlayerState(playerId, message) {
+        const player = players.get(playerId);
+        if (!player || !Number.isFinite(message.x) || !Number.isFinite(message.y) || !Number.isFinite(message.angle)) return;
+        player.x = Math.max(PLAYER_SIZE / 2, Math.min(canvas.width - PLAYER_SIZE / 2, message.x));
+        player.y = Math.max(PLAYER_SIZE / 2, Math.min(canvas.height - PLAYER_SIZE / 2, message.y));
+        player.angle = message.angle;
+      }
+
+      function handleHostMessage(connection, message) {
+        if (!message || typeof message !== 'object') return;
+        if (message.type === 'state' && players.has(connection.peer)) {
+          acceptPlayerState(connection.peer, message);
+          return;
+        }
+        if (message.type === 'ready') send(connection, getWorldState());
+      }
+
+      function setupHostConnection(connection) {
+        connection.on('open', () => {
+          clientConns.set(connection.peer, connection);
+          players.set(connection.peer, createPlayer(connection.peer));
+          setStatus(`Hosting (${players.size} players)`);
+          broadcastWorldState();
+        });
+        connection.on('data', (message) => handleHostMessage(connection, message));
+        connection.on('close', () => {
+          clientConns.delete(connection.peer);
+          players.delete(connection.peer);
+          setStatus(`Hosting (${players.size} players)`);
+          broadcastWorldState();
+        });
+        connection.on('error', () => setStatus('A player connection encountered an error.'));
+      }
+
+      function startHosting() {
+        if (typeof Peer === 'undefined') {
+          setStatus('Could not load multiplayer. Check your internet connection.');
+          return;
+        }
+        setNetworkUiLocked(true);
+        setStatus('Creating room...');
+        peer = new Peer(generateShortId());
+        peer.on('open', (id) => {
+          isHost = true;
+          const localPlayer = players.get(myId);
+          players.clear();
+          myId = id;
+          localPlayer.id = id;
+          players.set(myId, localPlayer);
+          roomCodeDisplay.textContent = id;
+          roomCodeDisplay.hidden = false;
+          copyBtn.hidden = false;
+          setStatus('Hosting (1 player)');
+        });
+        peer.on('connection', setupHostConnection);
+        peer.on('error', (error) => {
+          setStatus(`Error: ${error.type}`);
+          setNetworkUiLocked(false);
+          isHost = false;
+        });
+      }
+
+      function startJoining() {
+        if (typeof Peer === 'undefined') {
+          setStatus('Could not load multiplayer. Check your internet connection.');
+          return;
+        }
+        const roomId = joinInput.value.trim();
+        if (!roomId) {
+          setStatus('Enter a room code to join.');
+          joinInput.focus();
+          return;
+        }
+        setNetworkUiLocked(true);
+        setStatus('Connecting...');
+        peer = new Peer();
+        peer.on('open', () => {
+          hostConn = peer.connect(roomId, { reliable: true });
+          hostConn.on('open', () => {
+            myId = peer.id;
+            const localPlayer = players.get('local');
+            players.clear();
+            localPlayer.id = myId;
+            players.set(myId, localPlayer);
+            send(hostConn, { type: 'ready' });
+            setStatus('Joined room');
+          });
+          hostConn.on('data', (message) => {
+            if (!message || message.type !== 'world' || !Array.isArray(message.players)) return;
+            for (const remotePlayer of message.players) {
+              if (!remotePlayer || typeof remotePlayer.id !== 'string' || remotePlayer.id === myId) continue;
+              if (![remotePlayer.x, remotePlayer.y, remotePlayer.angle, remotePlayer.hp].every(Number.isFinite)) continue;
+              players.set(remotePlayer.id, remotePlayer);
+            }
+            for (const id of players.keys()) {
+              if (id !== myId && !message.players.some((player) => player && player.id === id)) players.delete(id);
+            }
+          });
+          hostConn.on('close', () => {
+            hostConn = null;
+            setStatus('Disconnected from host.');
+            setNetworkUiLocked(false);
+          });
+          hostConn.on('error', () => {
+            setStatus('Could not connect to that room.');
+            setNetworkUiLocked(false);
+          });
+        });
+        peer.on('error', (error) => {
+          setStatus(`Error: ${error.type}`);
+          setNetworkUiLocked(false);
+        });
+      }
+
+      hostBtn.addEventListener('click', startHosting);
+      joinBtn.addEventListener('click', startJoining);
+      joinInput.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && !joinBtn.disabled) startJoining();
+      });
+      copyBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(roomCodeDisplay.textContent);
+          copyBtn.textContent = 'Copied!';
+          setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1200);
+        } catch {
+          setStatus('Copy failed. Select and copy the room code.');
+        }
+      });
+
+      window.addEventListener('keydown', (event) => {
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(event.key)) event.preventDefault();
+        keys.add(event.key.toLowerCase());
+      });
+      window.addEventListener('keyup', (event) => keys.delete(event.key.toLowerCase()));
+      window.addEventListener('blur', () => keys.clear());
+      canvas.addEventListener('mousemove', (event) => {
+        const bounds = canvas.getBoundingClientRect();
+        mouse.x = (event.clientX - bounds.left) * canvas.width / bounds.width;
+        mouse.y = (event.clientY - bounds.top) * canvas.height / bounds.height;
+      });
+
+      function updatePlayer(deltaSeconds) {
+        const player = players.get(myId);
+        if (!player) return;
+        const horizontal = Number(keys.has('d') || keys.has('arrowright')) - Number(keys.has('a') || keys.has('arrowleft'));
+        const vertical = Number(keys.has('s') || keys.has('arrowdown')) - Number(keys.has('w') || keys.has('arrowup'));
+        const length = Math.hypot(horizontal, vertical) || 1;
+        player.x = Math.max(PLAYER_SIZE / 2, Math.min(canvas.width - PLAYER_SIZE / 2, player.x + horizontal / length * MOVE_SPEED * deltaSeconds));
+        player.y = Math.max(PLAYER_SIZE / 2, Math.min(canvas.height - PLAYER_SIZE / 2, player.y + vertical / length * MOVE_SPEED * deltaSeconds));
+        player.angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+      }
+
+      function drawPlayer(player) {
+        ctx.save();
+        ctx.translate(player.x, player.y);
+        ctx.rotate(player.angle);
+        ctx.fillStyle = player.id === myId ? '#60a5fa' : '#f97316';
+        ctx.beginPath();
+        ctx.moveTo(PLAYER_SIZE / 2, 0);
+        ctx.lineTo(-PLAYER_SIZE / 2, -PLAYER_SIZE / 2);
+        ctx.lineTo(-PLAYER_SIZE / 2, PLAYER_SIZE / 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '12px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(player.id === myId ? 'You' : player.id.slice(0, 12), player.x, player.y + PLAYER_SIZE / 2 + 16);
+      }
+
+      function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.strokeStyle = '#252a36';
+        ctx.lineWidth = 1;
+        for (let x = 30; x < canvas.width; x += 60) {
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, canvas.height);
+          ctx.stroke();
+        }
+        for (let y = 30; y < canvas.height; y += 60) {
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(canvas.width, y);
+          ctx.stroke();
+        }
+        for (const player of players.values()) drawPlayer(player);
+      }
+
+      function frame(now) {
+        const deltaSeconds = Math.min((now - previousFrame) / 1000, 0.05);
+        previousFrame = now;
+        updatePlayer(deltaSeconds);
+        draw();
+
+        if (now - lastNetworkUpdate >= NETWORK_UPDATE_MS) {
+          const player = players.get(myId);
+          if (player && hostConn) send(hostConn, { type: 'state', x: player.x, y: player.y, angle: player.angle });
+          lastNetworkUpdate = now;
+        }
+        if (isHost && now - lastWorldUpdate >= WORLD_UPDATE_MS) {
+          broadcastWorldState();
+          lastWorldUpdate = now;
+        }
+        requestAnimationFrame(frame);
+      }
+
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>
