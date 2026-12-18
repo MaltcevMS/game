@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: maltcevms-elemental-arena-peer
+    runtime: docker
+    region: oregon
+    plan: free
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: ./server
+    healthCheckPath: /
