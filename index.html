@@ -128,7 +128,7 @@
       const PLAYER_SIZE = 44;
       const MOVE_SPEED = 240;
       const PROJECTILE_RADIUS = 8;
-      const MAX_PROJECTILE_RADIUS = PLAYER_SIZE * 1.5;
+      const MAX_CHARGE_RADIUS = PLAYER_SIZE * 3;
       const PROJECTILE_SPEED = 520;
       const PROJECTILE_LIFETIME = 2.5;
       const MAX_CHARGE_MS = 2000;
@@ -231,18 +231,17 @@
         shotCounters.set(player.id, shotNumber);
         const directionX = Math.cos(angle);
         const directionY = Math.sin(angle);
-        const radius = PROJECTILE_RADIUS + (MAX_PROJECTILE_RADIUS - PROJECTILE_RADIUS) * chargeRatio;
-        const distance = PLAYER_SIZE / 2 + radius;
+        const distance = PLAYER_SIZE / 2 + PROJECTILE_RADIUS;
         const id = `${player.id}:${shotNumber}`;
         projectiles.set(id, {
           id,
           x: player.x + directionX * distance,
           y: player.y + directionY * distance,
-          vx: directionX * PROJECTILE_SPEED,
-          vy: directionY * PROJECTILE_SPEED,
+          vx: directionX * PROJECTILE_SPEED * (1 + chargeRatio),
+          vy: directionY * PROJECTILE_SPEED * (1 + chargeRatio),
           life: PROJECTILE_LIFETIME,
           element,
-          radius
+          radius: PROJECTILE_RADIUS
         });
         return true;
       }
@@ -372,7 +371,7 @@
                 if (!projectile || typeof projectile.id !== 'string'
                   || !Object.hasOwn(ELEMENT_COLORS, projectile.element)
                   || ![projectile.x, projectile.y, projectile.vx, projectile.vy, projectile.life, projectile.radius].every(Number.isFinite)
-                  || projectile.radius < PROJECTILE_RADIUS || projectile.radius > MAX_PROJECTILE_RADIUS) continue;
+                  || projectile.radius !== PROJECTILE_RADIUS) continue;
                 projectiles.set(projectile.id, projectile);
               }
             }
@@ -507,7 +506,7 @@
         }
         const localPlayer = players.get(myId);
         if (chargeStartedAt !== null && localPlayer) {
-          const radius = PROJECTILE_RADIUS + (MAX_PROJECTILE_RADIUS - PROJECTILE_RADIUS) * currentChargeRatio();
+          const radius = PROJECTILE_RADIUS + (MAX_CHARGE_RADIUS - PROJECTILE_RADIUS) * currentChargeRatio();
           ctx.save();
           ctx.globalAlpha = 0.18;
           ctx.fillStyle = ELEMENT_COLORS[selectedElement];
