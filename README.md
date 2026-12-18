@@ -12,6 +12,6 @@ The Render free plan may spin down while idle, so the first connection after ina
 
 ## Scenes
 
-Any player can open the **Scenes** explorer to search and switch the game area. In solo play, scene changes apply locally; in a multiplayer room, clients request the change and the host broadcasts it to everyone, so the group transitions together without reconnecting. Scene definitions are listed in `SCENES` in `index.html`; add a scene there and handle its appearance in `draw()` to extend the explorer. The center boss tracks players with its eye, uses a petrifying cone and rotating laser when players are in range, and fires a tracking laser at distant players.
+Any player can open the **Scenes** explorer to search and switch the game area. In solo play, scene changes apply locally; in a multiplayer room, clients request the change and the host broadcasts it to everyone, so the group transitions together without reconnecting. Scene definitions are listed in `SCENES` in `index.html`; add a scene there and handle its appearance in `draw()` to extend the explorer. The center boss tracks players with its eye, uses a petrifying cone and rotating laser when players are in range, and fires a tracking laser at distant players. Elemental projectiles disappear when they hit the boss and show a brief matching-color “1” damage indicator; boss health is unchanged.
 
 Element charge reaches maximum in 0.4 seconds.

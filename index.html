@@ -338,6 +338,7 @@
         || 'maltcevms-elemental-arena-peer.onrender.com';
       const players = new Map();
       const projectiles = new Map();
+      const floatingDamage = new Map();
       const clientConns = new Map();
       const keys = new Set();
       const shotCounters = new Map();
@@ -358,6 +359,7 @@
       let hasAuthoritativePlayerState = false;
       let lastNetworkUpdate = 0;
       let lastWorldUpdate = 0;
+      let bossHitCount = 0;
       let previousFrame = performance.now();
 
       function createPlayer(id) {
@@ -452,6 +454,7 @@
         chargeStartedAt = null;
         setElementSelectionLocked(false);
         projectiles.clear();
+        floatingDamage.clear();
         boss.activeAttack = null;
         boss.lastPetrifyTime = now;
         boss.nextDecisionTime = now + boss.betweenAttacksDelay;
@@ -558,6 +561,13 @@
             comboElements: getPlayerElements(player)
           })),
           projectiles: Array.from(projectiles.values(), (projectile) => ({ ...projectile })),
+          bossHits: Array.from(floatingDamage.values(), (hit) => ({
+            id: hit.id,
+            element: hit.element,
+            x: hit.x,
+            y: hit.y,
+            age: Math.max(0, now - hit.startTime)
+          })),
           boss: {
             facingAngle: boss.facingAngle,
             cooldownRemaining: Math.max(0, boss.lastPetrifyTime + boss.petrifyCooldown - now),
@@ -832,6 +842,30 @@
         boss.activeAttack = syncedAttack;
       }
 
+      function syncBossHits(hits, now) {
+        if (!Array.isArray(hits)) return;
+        const activeIds = new Set();
+        for (const hit of hits) {
+          if (!hit || typeof hit.id !== 'string' || !Object.hasOwn(ELEMENT_COLORS, hit.element)
+            || ![hit.x, hit.y, hit.age].every(Number.isFinite)) continue;
+          const age = Math.max(0, Math.min(900, hit.age));
+          activeIds.add(hit.id);
+          if (!floatingDamage.has(hit.id)) {
+            floatingDamage.set(hit.id, {
+              id: hit.id,
+              element: hit.element,
+              x: hit.x,
+              y: hit.y,
+              startTime: now - age,
+              duration: 900
+            });
+          }
+        }
+        for (const id of floatingDamage.keys()) {
+          if (!activeIds.has(id)) floatingDamage.delete(id);
+        }
+      }
+
       function spawnProjectile(player, element, angle, chargeRatio, volleyIndex = 0, volleySize = 1) {
         if (!player || !Object.hasOwn(ELEMENT_COLORS, element)
           || !Number.isFinite(angle) || !Number.isFinite(chargeRatio)) return false;
@@ -1073,6 +1107,7 @@
               if (id !== myId && !message.players.some((player) => player && player.id === id)) players.delete(id);
             }
             syncBossState(message.boss);
+            syncBossHits(message.bossHits, now);
             if (Array.isArray(message.projectiles)) {
               projectiles.clear();
               for (const projectile of message.projectiles) {
@@ -1412,7 +1447,7 @@
         drawBossEye();
       }
 
-      function updateProjectiles(deltaSeconds) {
+      function updateProjectiles(deltaSeconds, now) {
         for (const [id, projectile] of projectiles) {
           if (projectile.spiral) {
             projectile.age += deltaSeconds;
@@ -1425,11 +1460,45 @@
             projectile.x += projectile.vx * deltaSeconds;
             projectile.y += projectile.vy * deltaSeconds;
           }
+          if (!hostConn && Math.hypot(projectile.x - boss.x, projectile.y - boss.y) <= boss.radius + projectile.radius) {
+            const hitId = `${projectile.id}:${++bossHitCount}`;
+            floatingDamage.set(hitId, {
+              id: hitId,
+              element: projectile.element,
+              x: projectile.x,
+              y: projectile.y,
+              startTime: now,
+              duration: 900
+            });
+            projectiles.delete(id);
+            continue;
+          }
           projectile.life -= deltaSeconds;
           if (projectile.life <= 0 || projectile.x < -PROJECTILE_RADIUS
             || projectile.x > canvas.width + PROJECTILE_RADIUS
             || projectile.y < -PROJECTILE_RADIUS
             || projectile.y > canvas.height + PROJECTILE_RADIUS) projectiles.delete(id);
+        }
+        for (const [id, hit] of floatingDamage) {
+          if (now - hit.startTime >= hit.duration) floatingDamage.delete(id);
+        }
+      }
+
+      function drawFloatingDamage(now) {
+        for (const hit of floatingDamage.values()) {
+          const progress = Math.max(0, Math.min(1, (now - hit.startTime) / hit.duration));
+          ctx.save();
+          ctx.globalAlpha = 1 - progress;
+          ctx.fillStyle = ELEMENT_COLORS[hit.element];
+          ctx.strokeStyle = '#0f1117';
+          ctx.lineWidth = 3;
+          ctx.font = '700 20px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          const y = hit.y - 20 - progress * 28;
+          ctx.strokeText('1', hit.x, y);
+          ctx.fillText('1', hit.x, y);
+          ctx.restore();
         }
       }
 
@@ -1521,6 +1590,7 @@
           ctx.fill();
         }
         for (const player of players.values()) drawPlayer(player, now);
+        drawFloatingDamage(now);
       }
 
       function frame(now) {
@@ -1528,7 +1598,7 @@
         previousFrame = now;
         if (!hostConn) updateBoss(now);
         updatePlayer(deltaSeconds, now);
-        updateProjectiles(deltaSeconds);
+        updateProjectiles(deltaSeconds, now);
         updateLocalChargeState(now);
         if (isHost) updateElementCombinations();
         draw(now);
