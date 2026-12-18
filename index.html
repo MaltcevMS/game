@@ -312,19 +312,19 @@
         ctx.save();
         ctx.translate(player.x, player.y);
         ctx.rotate(player.angle);
-        ctx.fillStyle = player.id === myId ? '#60a5fa' : '#f97316';
-        ctx.beginPath();
-        ctx.moveTo(PLAYER_SIZE / 2, 0);
-        ctx.lineTo(-PLAYER_SIZE / 2, -PLAYER_SIZE / 2);
-        ctx.lineTo(-PLAYER_SIZE / 2, PLAYER_SIZE / 2);
-        ctx.closePath();
-        ctx.fill();
+        ctx.fillStyle = player.id === myId ? '#22c55e' : '#f97316';
+        ctx.fillRect(-PLAYER_SIZE / 2, -PLAYER_SIZE / 2, PLAYER_SIZE, PLAYER_SIZE);
         ctx.restore();
 
         ctx.fillStyle = '#e2e8f0';
-        ctx.font = '12px system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(player.id === myId ? 'You' : player.id.slice(0, 12), player.x, player.y + PLAYER_SIZE / 2 + 16);
+        if (player.id === myId) {
+          ctx.font = '600 14px system-ui, sans-serif';
+          ctx.fillText(String(player.hp), player.x, player.y - PLAYER_SIZE / 2 - 8);
+        } else {
+          ctx.font = '12px system-ui, sans-serif';
+          ctx.fillText(player.id.slice(0, 12), player.x, player.y + PLAYER_SIZE / 2 + 16);
+        }
       }
 
       function draw() {
