@@ -136,6 +136,21 @@
       const WORLD_UPDATE_MS = 100;
       const ELEMENT_COLORS = Object.freeze({ fire: '#ef4444', water: '#3b82f6', earth: '#22c55e' });
       const MOVEMENT_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+      const boss = {
+        x: canvas.width / 2,
+        y: canvas.height / 2,
+        radius: 45,
+        color: '#e63946',
+        cooldown: 5000,
+        lastCastTime: performance.now(),
+        castDuration: 1000,
+        flashDuration: 350,
+        coneRange: 300,
+        coneHalfAngle: Math.PI / 6,
+        stunDuration: 3000,
+        activeCast: null
+      };
+      const PLAYER_HIT_RADIUS = PLAYER_SIZE / Math.SQRT2;
       const peerServerHost = new URLSearchParams(window.location.search).get('peerServer')
         || 'maltcevms-elemental-arena-peer.onrender.com';
       const players = new Map();
@@ -155,17 +170,21 @@
       let myId = 'local';
       let selectedElement = 'fire';
       let chargeStartedAt = null;
+      let hasAuthoritativePlayerState = false;
       let lastNetworkUpdate = 0;
       let lastWorldUpdate = 0;
       let previousFrame = performance.now();
 
       function createPlayer(id) {
+        const angle = Math.random() * Math.PI * 2;
+        const distance = boss.radius + PLAYER_HIT_RADIUS + 20 + Math.random() * 60;
         return {
           id,
-          x: canvas.width / 2 + (Math.random() * 120 - 60),
-          y: canvas.height / 2 + (Math.random() * 120 - 60),
+          x: canvas.width / 2 + Math.cos(angle) * distance,
+          y: canvas.height / 2 + Math.sin(angle) * distance,
           angle: 0,
-          hp: 10
+          hp: 10,
+          petrifiedUntil: 0
         };
       }
 
@@ -202,10 +221,21 @@
       }
 
       function getWorldState() {
+        const now = performance.now();
         return {
           type: 'world',
-          players: Array.from(players.values(), ({ id, x, y, angle, hp }) => ({ id, x, y, angle, hp })),
-          projectiles: Array.from(projectiles.values(), ({ id, x, y, vx, vy, life, element, radius }) => ({ id, x, y, vx, vy, life, element, radius }))
+          players: Array.from(players.values(), ({ id, x, y, angle, hp, petrifiedUntil }) => ({
+            id, x, y, angle, hp, petrifiedFor: Math.max(0, petrifiedUntil - now)
+          })),
+          projectiles: Array.from(projectiles.values(), ({ id, x, y, vx, vy, life, element, radius }) => ({ id, x, y, vx, vy, life, element, radius })),
+          boss: {
+            cooldownRemaining: Math.max(0, boss.lastCastTime + boss.cooldown - now),
+            activeCast: boss.activeCast && {
+              angle: boss.activeCast.angle,
+              applied: boss.activeCast.applied,
+              elapsed: Math.max(0, now - boss.activeCast.startTime)
+            }
+          }
         };
       }
 
@@ -217,9 +247,94 @@
       function acceptPlayerState(playerId, message) {
         const player = players.get(playerId);
         if (!player || !Number.isFinite(message.x) || !Number.isFinite(message.y) || !Number.isFinite(message.angle)) return;
+        player.angle = message.angle;
+        if (player.petrifiedUntil > performance.now()) return;
         player.x = Math.max(PLAYER_SIZE / 2, Math.min(canvas.width - PLAYER_SIZE / 2, message.x));
         player.y = Math.max(PLAYER_SIZE / 2, Math.min(canvas.height - PLAYER_SIZE / 2, message.y));
-        player.angle = message.angle;
+      }
+
+      function isPetrified(player, now) {
+        return player.petrifiedUntil > now;
+      }
+
+      function angleDiff(a, b) {
+        return Math.atan2(Math.sin(a - b), Math.cos(a - b));
+      }
+
+      function findBossTarget() {
+        let closest = null;
+        let minDistance = Infinity;
+        for (const player of players.values()) {
+          const distance = Math.hypot(player.x - boss.x, player.y - boss.y);
+          if (distance < minDistance) {
+            minDistance = distance;
+            closest = player;
+          }
+        }
+        return closest;
+      }
+
+      function isPlayerInBossCone(player, coneAngle) {
+        const dx = player.x - boss.x;
+        const dy = player.y - boss.y;
+        const distance = Math.hypot(dx, dy);
+        if (distance > boss.coneRange + PLAYER_HIT_RADIUS) return false;
+        const angleToPlayer = Math.atan2(dy, dx);
+        const angularPadding = distance > 0
+          ? Math.asin(Math.min(1, PLAYER_HIT_RADIUS / distance))
+          : Math.PI;
+        return boss.coneHalfAngle + angularPadding >= Math.abs(angleDiff(angleToPlayer, coneAngle));
+      }
+
+      function startBossCast(now) {
+        const target = findBossTarget();
+        if (!target) return;
+        boss.activeCast = {
+          startTime: now,
+          angle: Math.atan2(target.y - boss.y, target.x - boss.x),
+          applied: false
+        };
+      }
+
+      function applyBossPetrify(coneAngle, now) {
+        for (const player of players.values()) {
+          if (isPlayerInBossCone(player, coneAngle)) {
+            player.petrifiedUntil = Math.max(player.petrifiedUntil, now + boss.stunDuration);
+          }
+        }
+      }
+
+      function updateBoss(now) {
+        if (!boss.activeCast && now - boss.lastCastTime >= boss.cooldown) {
+          boss.lastCastTime = now;
+          startBossCast(now);
+        }
+        if (!boss.activeCast) return;
+
+        const elapsed = now - boss.activeCast.startTime;
+        if (!boss.activeCast.applied && elapsed >= boss.castDuration) {
+          applyBossPetrify(boss.activeCast.angle, now);
+          boss.activeCast.applied = true;
+        }
+        if (elapsed >= boss.castDuration + boss.flashDuration) boss.activeCast = null;
+      }
+
+      function syncBossState(state) {
+        if (!state || !Number.isFinite(state.cooldownRemaining)) return;
+        const now = performance.now();
+        const cooldownRemaining = Math.max(0, Math.min(boss.cooldown, state.cooldownRemaining));
+        boss.lastCastTime = now - (boss.cooldown - cooldownRemaining);
+        if (!state.activeCast) {
+          boss.activeCast = null;
+          return;
+        }
+        if (!Number.isFinite(state.activeCast.angle) || !Number.isFinite(state.activeCast.elapsed)
+          || typeof state.activeCast.applied !== 'boolean') return;
+        boss.activeCast = {
+          startTime: now - Math.max(0, state.activeCast.elapsed),
+          angle: state.activeCast.angle,
+          applied: state.activeCast.applied
+        };
       }
 
       function spawnProjectile(player, element, angle, chargeRatio) {
@@ -315,6 +430,7 @@
           myId = id;
           localPlayer.id = id;
           players.set(myId, localPlayer);
+          hasAuthoritativePlayerState = true;
           roomCodeDisplay.textContent = id;
           roomCodeDisplay.hidden = false;
           copyBtn.hidden = false;
@@ -342,6 +458,7 @@
         }
         setNetworkUiLocked(true);
         setStatus('Connecting...');
+        hasAuthoritativePlayerState = false;
         peer = createPeer();
         peer.on('open', () => {
           hostConn = peer.connect(roomId, { reliable: true });
@@ -357,14 +474,37 @@
           });
           hostConn.on('data', (message) => {
             if (!message || message.type !== 'world' || !Array.isArray(message.players)) return;
+            const now = performance.now();
             for (const remotePlayer of message.players) {
-              if (!remotePlayer || typeof remotePlayer.id !== 'string' || remotePlayer.id === myId) continue;
+              if (!remotePlayer || typeof remotePlayer.id !== 'string') continue;
               if (![remotePlayer.x, remotePlayer.y, remotePlayer.angle, remotePlayer.hp].every(Number.isFinite)) continue;
-              players.set(remotePlayer.id, remotePlayer);
+              const petrifiedFor = Number.isFinite(remotePlayer.petrifiedFor) ? Math.max(0, remotePlayer.petrifiedFor) : 0;
+              if (remotePlayer.id === myId) {
+                const localPlayer = players.get(myId);
+                if (localPlayer) {
+                  if (!hasAuthoritativePlayerState) {
+                    localPlayer.x = remotePlayer.x;
+                    localPlayer.y = remotePlayer.y;
+                    localPlayer.angle = remotePlayer.angle;
+                    hasAuthoritativePlayerState = true;
+                  }
+                  localPlayer.petrifiedUntil = now + petrifiedFor;
+                }
+                continue;
+              }
+              players.set(remotePlayer.id, {
+                id: remotePlayer.id,
+                x: remotePlayer.x,
+                y: remotePlayer.y,
+                angle: remotePlayer.angle,
+                hp: remotePlayer.hp,
+                petrifiedUntil: now + petrifiedFor
+              });
             }
             for (const id of players.keys()) {
               if (id !== myId && !message.players.some((player) => player && player.id === id)) players.delete(id);
             }
+            syncBossState(message.boss);
             if (Array.isArray(message.projectiles)) {
               projectiles.clear();
               for (const projectile of message.projectiles) {
@@ -445,9 +585,11 @@
       });
       window.addEventListener('pointercancel', finishCharge);
 
-      function updatePlayer(deltaSeconds) {
+      function updatePlayer(deltaSeconds, now) {
         const player = players.get(myId);
         if (!player) return;
+        player.angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+        if (isPetrified(player, now)) return;
         const horizontal = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft'));
         const vertical = Number(keys.has('KeyS') || keys.has('ArrowDown')) - Number(keys.has('KeyW') || keys.has('ArrowUp'));
         const length = Math.hypot(horizontal, vertical) || 1;
@@ -456,13 +598,25 @@
         player.angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
       }
 
-      function drawPlayer(player) {
+      function drawPlayer(player, now) {
+        const petrified = isPetrified(player, now);
         ctx.save();
         ctx.translate(player.x, player.y);
         ctx.rotate(player.angle);
-        ctx.fillStyle = player.id === myId ? '#22c55e' : '#f97316';
+        ctx.fillStyle = petrified ? '#6c757d' : player.id === myId ? '#22c55e' : '#f97316';
         ctx.fillRect(-PLAYER_SIZE / 2, -PLAYER_SIZE / 2, PLAYER_SIZE, PLAYER_SIZE);
         ctx.restore();
+
+        if (petrified) {
+          ctx.strokeStyle = '#dee2e6';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(player.x - PLAYER_SIZE / 2, player.y - PLAYER_SIZE / 2, PLAYER_SIZE, PLAYER_SIZE);
+          ctx.font = '12px system-ui, sans-serif';
+          ctx.textBaseline = 'alphabetic';
+          ctx.fillStyle = '#f8fafc';
+          ctx.textAlign = 'center';
+          ctx.fillText(`${Math.max(0, (player.petrifiedUntil - now) / 1000).toFixed(1)}s`, player.x, player.y - PLAYER_SIZE / 2 - 8);
+        }
 
         ctx.fillStyle = '#e2e8f0';
         ctx.textAlign = 'center';
@@ -474,6 +628,52 @@
           ctx.textBaseline = 'alphabetic';
           ctx.fillText(player.id.slice(0, 12), player.x, player.y + PLAYER_SIZE / 2 + 16);
         }
+      }
+
+      function drawBossCone(now) {
+        if (!boss.activeCast) return;
+        const { startTime, angle, applied } = boss.activeCast;
+        const elapsed = now - startTime;
+        const startAngle = angle - boss.coneHalfAngle;
+        const endAngle = angle + boss.coneHalfAngle;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(boss.x, boss.y);
+        ctx.arc(boss.x, boss.y, boss.coneRange, startAngle, endAngle);
+        ctx.closePath();
+        if (!applied) {
+          const progress = Math.min(elapsed / boss.castDuration, 1);
+          ctx.fillStyle = `rgba(180, 190, 175, ${0.12 + progress * 0.25})`;
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(210, 220, 200, 0.8)';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(boss.x, boss.y);
+          ctx.arc(boss.x, boss.y, boss.coneRange * progress, startAngle, endAngle);
+          ctx.closePath();
+          ctx.fillStyle = 'rgba(195, 205, 185, 0.25)';
+          ctx.fill();
+        } else {
+          ctx.fillStyle = 'rgba(220, 225, 215, 0.65)';
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      function drawBoss(now) {
+        drawBossCone(now);
+        const cooldownProgress = Math.min((now - boss.lastCastTime) / boss.cooldown, 1);
+        ctx.beginPath();
+        ctx.arc(boss.x, boss.y, boss.radius + 10, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * cooldownProgress);
+        ctx.strokeStyle = '#adb5bd';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(boss.x, boss.y, boss.radius, 0, Math.PI * 2);
+        ctx.fillStyle = boss.color;
+        ctx.fill();
       }
 
       function updateProjectiles(deltaSeconds) {
@@ -488,7 +688,7 @@
         }
       }
 
-      function draw() {
+      function draw(now) {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.strokeStyle = '#252a36';
         ctx.lineWidth = 1;
@@ -504,6 +704,7 @@
           ctx.lineTo(canvas.width, y);
           ctx.stroke();
         }
+        drawBoss(now);
         const localPlayer = players.get(myId);
         if (chargeStartedAt !== null && localPlayer) {
           const radius = PROJECTILE_RADIUS + (MAX_CHARGE_RADIUS - PROJECTILE_RADIUS) * currentChargeRatio();
@@ -525,15 +726,16 @@
           ctx.arc(projectile.x, projectile.y, projectile.radius, 0, Math.PI * 2);
           ctx.fill();
         }
-        for (const player of players.values()) drawPlayer(player);
+        for (const player of players.values()) drawPlayer(player, now);
       }
 
       function frame(now) {
         const deltaSeconds = Math.min((now - previousFrame) / 1000, 0.05);
         previousFrame = now;
-        updatePlayer(deltaSeconds);
+        if (!hostConn) updateBoss(now);
+        updatePlayer(deltaSeconds, now);
         updateProjectiles(deltaSeconds);
-        draw();
+        draw(now);
 
         if (now - lastNetworkUpdate >= NETWORK_UPDATE_MS) {
           const player = players.get(myId);
