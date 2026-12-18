@@ -92,6 +92,7 @@
       background: #181b24;
       box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
       cursor: crosshair;
+      touch-action: none;
     }
   </style>
 </head>
@@ -111,7 +112,7 @@
     <button id="waterElementBtn" class="element-button water" aria-pressed="false">2 - Water</button>
     <button id="earthElementBtn" class="element-button earth" aria-pressed="false">3 - Earth</button>
   </div>
-  <p class="help">Move with WASD or arrow keys. Aim with your mouse and left-click to fire.</p>
+  <p class="help">Move with WASD or arrow keys. Press 1/2/3 to select an element. Aim with your mouse; hold and release left-click to charge and fire.</p>
 
   <script>
     (() => {
@@ -127,9 +128,10 @@
       const PLAYER_SIZE = 44;
       const MOVE_SPEED = 240;
       const PROJECTILE_RADIUS = 8;
+      const MAX_PROJECTILE_RADIUS = PLAYER_SIZE * 1.5;
       const PROJECTILE_SPEED = 520;
       const PROJECTILE_LIFETIME = 2.5;
-      const FIRE_COOLDOWN_MS = 250;
+      const MAX_CHARGE_MS = 2000;
       const NETWORK_UPDATE_MS = 50;
       const WORLD_UPDATE_MS = 100;
       const ELEMENT_COLORS = Object.freeze({ fire: '#ef4444', water: '#3b82f6', earth: '#22c55e' });
@@ -140,7 +142,6 @@
       const projectiles = new Map();
       const clientConns = new Map();
       const keys = new Set();
-      const lastFiredAt = new Map();
       const shotCounters = new Map();
       const elementButtons = {
         fire: document.getElementById('fireElementBtn'),
@@ -153,9 +154,9 @@
       let isHost = false;
       let myId = 'local';
       let selectedElement = 'fire';
+      let chargeStartedAt = null;
       let lastNetworkUpdate = 0;
       let lastWorldUpdate = 0;
-      let lastShotRequest = -Infinity;
       let previousFrame = performance.now();
 
       function createPlayer(id) {
@@ -204,7 +205,7 @@
         return {
           type: 'world',
           players: Array.from(players.values(), ({ id, x, y, angle, hp }) => ({ id, x, y, angle, hp })),
-          projectiles: Array.from(projectiles.values(), ({ id, x, y, vx, vy, life, element }) => ({ id, x, y, vx, vy, life, element }))
+          projectiles: Array.from(projectiles.values(), ({ id, x, y, vx, vy, life, element, radius }) => ({ id, x, y, vx, vy, life, element, radius }))
         };
       }
 
@@ -221,17 +222,17 @@
         player.angle = message.angle;
       }
 
-      function spawnProjectile(player, element = selectedElement) {
-        const now = performance.now();
+      function spawnProjectile(player, element, angle, chargeRatio) {
         if (!player || !Object.hasOwn(ELEMENT_COLORS, element)
-          || now - (lastFiredAt.get(player.id) ?? -Infinity) < FIRE_COOLDOWN_MS) return false;
-        lastFiredAt.set(player.id, now);
-
+          || !Number.isFinite(angle) || !Number.isFinite(chargeRatio)) return false;
+        chargeRatio = Math.max(0, Math.min(1, chargeRatio));
+        player.angle = angle;
         const shotNumber = (shotCounters.get(player.id) ?? 0) + 1;
         shotCounters.set(player.id, shotNumber);
-        const directionX = Math.cos(player.angle);
-        const directionY = Math.sin(player.angle);
-        const distance = PLAYER_SIZE / 2 + PROJECTILE_RADIUS;
+        const directionX = Math.cos(angle);
+        const directionY = Math.sin(angle);
+        const radius = PROJECTILE_RADIUS + (MAX_PROJECTILE_RADIUS - PROJECTILE_RADIUS) * chargeRatio;
+        const distance = PLAYER_SIZE / 2 + radius;
         const id = `${player.id}:${shotNumber}`;
         projectiles.set(id, {
           id,
@@ -240,26 +241,34 @@
           vx: directionX * PROJECTILE_SPEED,
           vy: directionY * PROJECTILE_SPEED,
           life: PROJECTILE_LIFETIME,
-          element
+          element,
+          radius
         });
         return true;
       }
 
-      function requestProjectile() {
+      function currentChargeRatio(now = performance.now()) {
+        if (chargeStartedAt === null) return 0;
+        const progress = Math.min(1, (now - chargeStartedAt) / MAX_CHARGE_MS);
+        return 1 - (1 - progress) ** 2;
+      }
+
+      function finishCharge() {
+        if (chargeStartedAt === null) return;
+        const chargeRatio = currentChargeRatio();
+        chargeStartedAt = null;
         const player = players.get(myId);
         if (!player) return;
+        player.angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
         if (isHost) {
-          if (spawnProjectile(player, selectedElement)) broadcastWorldState();
+          if (spawnProjectile(player, selectedElement, player.angle, chargeRatio)) broadcastWorldState();
           return;
         }
         if (hostConn) {
-          const now = performance.now();
-          if (now - lastShotRequest < FIRE_COOLDOWN_MS) return;
-          lastShotRequest = now;
-          send(hostConn, { type: 'fire', element: selectedElement });
+          send(hostConn, { type: 'fire', element: selectedElement, angle: player.angle, charge: chargeRatio });
           return;
         }
-        spawnProjectile(player, selectedElement);
+        spawnProjectile(player, selectedElement, player.angle, chargeRatio);
       }
 
       function handleHostMessage(connection, message) {
@@ -269,7 +278,7 @@
           return;
         }
         if (message.type === 'fire' && players.has(connection.peer)) {
-          if (spawnProjectile(players.get(connection.peer), message.element)) broadcastWorldState();
+          if (spawnProjectile(players.get(connection.peer), message.element, message.angle, message.charge)) broadcastWorldState();
           return;
         }
         if (message.type === 'ready') send(connection, getWorldState());
@@ -362,7 +371,8 @@
               for (const projectile of message.projectiles) {
                 if (!projectile || typeof projectile.id !== 'string'
                   || !Object.hasOwn(ELEMENT_COLORS, projectile.element)
-                  || ![projectile.x, projectile.y, projectile.vx, projectile.vy, projectile.life].every(Number.isFinite)) continue;
+                  || ![projectile.x, projectile.y, projectile.vx, projectile.vy, projectile.life, projectile.radius].every(Number.isFinite)
+                  || projectile.radius < PROJECTILE_RADIUS || projectile.radius > MAX_PROJECTILE_RADIUS) continue;
                 projectiles.set(projectile.id, projectile);
               }
             }
@@ -402,20 +412,39 @@
       });
 
       window.addEventListener('keydown', (event) => {
+        const target = event.target;
+        if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
+        const element = { Digit1: 'fire', Digit2: 'water', Digit3: 'earth' }[event.code];
+        if (element) selectElement(element);
         if (MOVEMENT_KEYS.has(event.code)) event.preventDefault();
         keys.add(event.code);
       });
       window.addEventListener('keyup', (event) => keys.delete(event.code));
-      window.addEventListener('blur', () => keys.clear());
+      window.addEventListener('blur', () => {
+        keys.clear();
+        finishCharge();
+      });
       canvas.addEventListener('pointerdown', (event) => {
         canvas.focus();
-        if (event.button === 0) requestProjectile();
+        if (event.button !== 0 || chargeStartedAt !== null) return;
+        chargeStartedAt = performance.now();
+        if (canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId);
       });
       canvas.addEventListener('mousemove', (event) => {
         const bounds = canvas.getBoundingClientRect();
         mouse.x = (event.clientX - bounds.left) * canvas.width / bounds.width;
         mouse.y = (event.clientY - bounds.top) * canvas.height / bounds.height;
       });
+      window.addEventListener('pointermove', (event) => {
+        if (chargeStartedAt === null) return;
+        const bounds = canvas.getBoundingClientRect();
+        mouse.x = (event.clientX - bounds.left) * canvas.width / bounds.width;
+        mouse.y = (event.clientY - bounds.top) * canvas.height / bounds.height;
+      });
+      window.addEventListener('pointerup', (event) => {
+        if (event.button === 0) finishCharge();
+      });
+      window.addEventListener('pointercancel', finishCharge);
 
       function updatePlayer(deltaSeconds) {
         const player = players.get(myId);
@@ -476,10 +505,25 @@
           ctx.lineTo(canvas.width, y);
           ctx.stroke();
         }
+        const localPlayer = players.get(myId);
+        if (chargeStartedAt !== null && localPlayer) {
+          const radius = PROJECTILE_RADIUS + (MAX_PROJECTILE_RADIUS - PROJECTILE_RADIUS) * currentChargeRatio();
+          ctx.save();
+          ctx.globalAlpha = 0.18;
+          ctx.fillStyle = ELEMENT_COLORS[selectedElement];
+          ctx.beginPath();
+          ctx.arc(localPlayer.x, localPlayer.y, radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 0.9;
+          ctx.strokeStyle = ELEMENT_COLORS[selectedElement];
+          ctx.lineWidth = 3;
+          ctx.stroke();
+          ctx.restore();
+        }
         for (const projectile of projectiles.values()) {
           ctx.fillStyle = ELEMENT_COLORS[projectile.element];
           ctx.beginPath();
-          ctx.arc(projectile.x, projectile.y, PROJECTILE_RADIUS, 0, Math.PI * 2);
+          ctx.arc(projectile.x, projectile.y, projectile.radius, 0, Math.PI * 2);
           ctx.fill();
         }
         for (const player of players.values()) drawPlayer(player);
