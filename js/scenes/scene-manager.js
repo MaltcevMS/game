@@ -64,3 +64,21 @@ export function resetPlayersForScene(onResetUi) {
     state.camera.y = localPlayer.y;
   }
 }
+
+export function syncSceneUrl(sceneId) {
+  const url = new URL(window.location.href);
+  url.searchParams.set('scene', sceneId);
+  window.history.replaceState(null, '', url);
+}
+
+export function getInitialSceneId() {
+  const requested = new URLSearchParams(window.location.search).get('scene');
+  return requested && SCENE_MAP.has(requested) ? requested : 'arena';
+}
+
+export function applyScene(sceneId) {
+  if (!SCENE_MAP.has(sceneId)) return false;
+  state.activeSceneId = sceneId;
+  syncSceneUrl(sceneId);
+  return true;
+}

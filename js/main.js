@@ -1,6 +1,6 @@
 import { MOVEMENT_KEYS, NETWORK_UPDATE_MS, WORLD_UPDATE_MS } from './config.js';
 import { state, isPetrified, currentChargeRatio, getPlayerElements, clearPlayerCharge } from './state.js';
-import { getActiveScene } from './scenes/scene-manager.js';
+import { getActiveScene, applyScene, resetPlayersForScene, getInitialSceneId } from './scenes/scene-manager.js';
 import {
   createPlayer, updatePlayer, updateProjectiles,
   updateLocalChargeState, updateElementCombinations, spawnVolley
@@ -11,6 +11,8 @@ import {
 } from './ui.js';
 import { send, changeScene, broadcastWorldState, startHosting, startJoining } from './network.js';
 import { renderFrame } from './renderer.js';
+
+applyScene(getInitialSceneId());
 
 const ctx = dom.canvas.getContext('2d');
 state.players.set(state.myId, createPlayer(state.myId));
@@ -107,9 +109,11 @@ window.addEventListener('pointerup', (event) => {
 });
 window.addEventListener('pointercancel', finishCharge);
 window.addEventListener('resize', fitArena);
+window.addEventListener('popstate', () => changeScene(getInitialSceneId()));
 
 setOnSceneSelect(changeScene);
 initUiEvents(startHosting, startJoining);
+resetPlayersForScene(() => setElementSelectionLocked(false));
 renderSceneExplorer();
 setSceneExplorerVisible(true);
 fitArena();
@@ -161,4 +165,3 @@ function frame(now) {
 }
 
 requestAnimationFrame(frame);
-
