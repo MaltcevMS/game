@@ -12,8 +12,8 @@ const ARENA_RADIUS = Math.hypot(ARENA_SIZE / 2, ARENA_SIZE / 2);
 const boss = createRadialStrikeBoss(ARENA_SIZE / 2, ARENA_SIZE / 2, ARENA_RADIUS);
 
 export const radialStrikeScene = {
-  id: 'radial-strike',
-  name: 'Radial Strike',
+  id: 'vortex',
+  name: 'Vortex',
   folder: 'Bosses',
   width: ARENA_SIZE,
   height: ARENA_SIZE,
