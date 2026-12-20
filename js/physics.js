@@ -170,15 +170,18 @@ export function updateProjectiles(deltaSeconds, now) {
     }
 
     if (!state.hostConn && boss && Math.hypot(proj.x - boss.x, proj.y - boss.y) <= boss.radius + proj.radius) {
-      const hitId = `${proj.id}:${++state.bossHitCount}`;
-      state.floatingDamage.set(hitId, {
-        id: hitId,
-        element: proj.element,
-        x: proj.x,
-        y: proj.y,
-        startTime: now,
-        duration: 900
-      });
+      const blocked = scene.onProjectileHitBoss?.(proj, now);
+      if (!blocked) {
+        const hitId = `${proj.id}:${++state.bossHitCount}`;
+        state.floatingDamage.set(hitId, {
+          id: hitId,
+          element: proj.element,
+          x: proj.x,
+          y: proj.y,
+          startTime: now,
+          duration: 900
+        });
+      }
       state.projectiles.delete(id);
       continue;
     }
