@@ -1,4 +1,4 @@
-import { PLAYER_HIT_RADIUS, ELEMENT_COLORS } from '../config.js';
+import { PLAYER_HIT_RADIUS, MOVE_SPEED, ELEMENT_COLORS } from '../config.js';
 import { getClippedBeamLength, findClosestPlayer } from './base-boss.js';
 
 const PILLAR_COUNT = 6;
@@ -18,6 +18,8 @@ export function createRadialStrikeBoss(x, y, arenaRadius) {
     moveSpeed: 155,
     meleeCooldown: 900,
     lastMeleeTime: now - 900,
+    slashAngle: 0,
+    slashDuration: 260,
 
     // Reactive Elemental Shield (1s cooldown)
     shieldElement: null,
@@ -25,6 +27,18 @@ export function createRadialStrikeBoss(x, y, arenaRadius) {
     shieldCooldown: 1000,
     lastShieldTime: now - 1000,
     shieldDetectRange: 130,
+
+    // Fire Spin Aura Ability (10s cooldown, 1s charge, 5s duration)
+    spinCooldown: 10000,
+    lastSpinTime: now - 5000,
+    spinChargeDuration: 1000,
+    spinDuration: 5000,
+    spinMoveSpeed: MOVE_SPEED * 0.8, // 20% slower than players
+    spinAuraRadius: 110,
+    spinTickMs: 400,
+    spinTickDamage: 4,
+    spinTargetId: null,
+    lastSpinTickTime: 0,
 
     // Radial Strike Super (20s cooldown)
     superCooldown: 20000,
@@ -34,7 +48,7 @@ export function createRadialStrikeBoss(x, y, arenaRadius) {
     yellowPillarPersist: 1000,
     blastRadius: arenaRadius,
     superDamage: 20,
-    phase: 'chase', // 'chase' | 'dash' | 'charge' | 'aftermath'
+    phase: 'chase', // 'chase' | 'spinCharge' | 'spinActive' | 'dash' | 'charge' | 'aftermath'
     phaseStartTime: now,
     pillars: []
   };
@@ -49,6 +63,8 @@ export function resetRadialStrikeBoss(boss, x, y, arenaRadius, now = performance
   boss.shieldElement = null;
   boss.shieldUntil = 0;
   boss.lastShieldTime = now - boss.shieldCooldown;
+  boss.lastSpinTime = now - 5000;
+  boss.spinTargetId = null;
   boss.lastSuperTime = now;
   boss.phase = 'chase';
   boss.phaseStartTime = now;
@@ -111,7 +127,6 @@ export function onRadialStrikeProjectileHit(boss, proj, now) {
   }
   return boss.shieldUntil > now && boss.shieldElement === proj.element;
 }
-
 export function updateRadialStrikeBoss(boss, players, projectiles, resolveObstacles, dt, now) {
   updateReactiveShield(boss, projectiles, now);
 
@@ -120,6 +135,16 @@ export function updateRadialStrikeBoss(boss, players, projectiles, resolveObstac
       boss.phase = 'dash';
       boss.phaseStartTime = now;
       return;
+    }
+
+    if (now - boss.lastSpinTime >= boss.spinCooldown && players.size > 0) {
+      const target = findClosestPlayer(players, boss.x, boss.y);
+      if (target) {
+        boss.spinTargetId = target.id;
+        boss.phase = 'spinCharge';
+        boss.phaseStartTime = now;
+        return;
+      }
     }
 
     const target = findClosestPlayer(players, boss.x, boss.y);
@@ -137,10 +162,63 @@ export function updateRadialStrikeBoss(boss, players, projectiles, resolveObstac
       resolveObstacles(boss, boss.radius);
     }
 
-    if (dist <= boss.radius + PLAYER_HIT_RADIUS + 8 && now - boss.lastMeleeTime >= boss.meleeCooldown) {
+    if (dist <= boss.radius + PLAYER_HIT_RADIUS + 14 && now - boss.lastMeleeTime >= boss.meleeCooldown) {
       boss.lastMeleeTime = now;
+      boss.slashAngle = boss.facingAngle;
       target.hp = Math.max(0, target.hp - 1);
       target.hitUntil = Math.max(target.hitUntil, now + 260);
+    }
+    return;
+  }
+
+  if (boss.phase === 'spinCharge') {
+    const target = players.get(boss.spinTargetId) || findClosestPlayer(players, boss.x, boss.y);
+    if (target) {
+      boss.spinTargetId = target.id;
+      boss.facingAngle = Math.atan2(target.y - boss.y, target.x - boss.x);
+    }
+    if (now - boss.phaseStartTime >= boss.spinChargeDuration) {
+      boss.phase = 'spinActive';
+      boss.phaseStartTime = now;
+      boss.lastSpinTickTime = now - boss.spinTickMs;
+    }
+    return;
+  }
+
+  if (boss.phase === 'spinActive') {
+    const elapsed = now - boss.phaseStartTime;
+    if (elapsed >= boss.spinDuration) {
+      boss.lastSpinTime = now;
+      boss.spinTargetId = null;
+      boss.phase = 'chase';
+      boss.phaseStartTime = now;
+      return;
+    }
+
+    // Rotate rapidly while chasing the selected player at 80% player speed
+    boss.facingAngle += Math.PI * 5 * dt;
+    const target = players.get(boss.spinTargetId) || findClosestPlayer(players, boss.x, boss.y);
+    if (target) {
+      boss.spinTargetId = target.id;
+      const dx = target.x - boss.x;
+      const dy = target.y - boss.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 4) {
+        boss.x += (dx / dist) * boss.spinMoveSpeed * dt;
+        boss.y += (dy / dist) * boss.spinMoveSpeed * dt;
+        resolveObstacles(boss, boss.radius);
+      }
+    }
+
+    // Damage all players touching the red fire aura
+    if (now - boss.lastSpinTickTime >= boss.spinTickMs) {
+      boss.lastSpinTickTime = now;
+      for (const player of players.values()) {
+        if (Math.hypot(player.x - boss.x, player.y - boss.y) <= boss.spinAuraRadius + PLAYER_HIT_RADIUS) {
+          player.hp = Math.max(0, player.hp - boss.spinTickDamage);
+          player.hitUntil = Math.max(player.hitUntil, now + 220);
+        }
+      }
     }
     return;
   }
@@ -192,6 +270,79 @@ export function updateRadialStrikeBoss(boss, players, projectiles, resolveObstac
     }
   }
 }
+
+function drawMeleeSlash(ctx, boss, now) {
+  const slashElapsed = now - boss.lastMeleeTime;
+  if (slashElapsed < 0 || slashElapsed > boss.slashDuration) return;
+
+  const progress = slashElapsed / boss.slashDuration;
+  const sweepStart = boss.slashAngle - Math.PI * 0.65;
+  const sweepEnd = sweepStart + Math.PI * 1.3 * Math.min(1, progress * 1.35);
+  const slashRadius = boss.radius + 36;
+
+  ctx.save();
+  ctx.globalAlpha = 1 - progress;
+  ctx.beginPath();
+  ctx.arc(boss.x, boss.y, slashRadius, sweepStart, sweepEnd);
+  ctx.strokeStyle = 'rgba(239, 68, 68, 0.55)';
+  ctx.lineWidth = 22 * (1 - progress * 0.4);
+  ctx.lineCap = 'round';
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(boss.x, boss.y, slashRadius + 4, sweepStart + 0.15, sweepEnd);
+  ctx.strokeStyle = '#fff1f2';
+  ctx.lineWidth = 5;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawSpinAura(ctx, boss, now) {
+  if (boss.phase === 'spinCharge') {
+    const progress = Math.min(1, (now - boss.phaseStartTime) / boss.spinChargeDuration);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(boss.x, boss.y, boss.spinAuraRadius, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(239, 68, 68, ${0.08 + progress * 0.14})`;
+    ctx.fill();
+    ctx.setLineDash([10, 6]);
+    ctx.strokeStyle = '#f97316';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.arc(boss.x, boss.y, boss.radius + (boss.spinAuraRadius - boss.radius) * progress, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(254, 202, 202, 0.8)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  } else if (boss.phase === 'spinActive') {
+    const pulse = 0.85 + Math.sin(now / 55) * 0.15;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(boss.x, boss.y, boss.spinAuraRadius * pulse, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(220, 38, 38, 0.26)';
+    ctx.fill();
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    // Swirling flame arcs inside the aura
+    for (let i = 0; i < 4; i++) {
+      const start = boss.facingAngle + (Math.PI * 0.5 * i);
+      ctx.beginPath();
+      ctx.arc(boss.x, boss.y, boss.spinAuraRadius * 0.78, start, start + 0.85);
+      ctx.strokeStyle = 'rgba(251, 146, 60, 0.85)';
+      ctx.lineWidth = 5;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
 export function drawRadialStrikeBoss(ctx, boss, now) {
   // 1. Radial Strike Charge Telegraph & Blast Flash
   if (boss.phase === 'charge') {
@@ -222,7 +373,11 @@ export function drawRadialStrikeBoss(ctx, boss, now) {
     }
   }
 
-  // 2. Pillars (2 Yellow, 4 Standard)
+  // 2. Fire Spin Aura & Melee Slash
+  drawSpinAura(ctx, boss, now);
+  drawMeleeSlash(ctx, boss, now);
+
+  // 3. Pillars (2 Yellow, 4 Standard)
   for (const p of boss.pillars) {
     ctx.save();
     ctx.beginPath();
@@ -235,10 +390,10 @@ export function drawRadialStrikeBoss(ctx, boss, now) {
     ctx.restore();
   }
 
-  // 3. Gray Super Cooldown Ring Around Boss
-  const superRatio = boss.phase === 'chase'
-    ? Math.min(1, (now - boss.lastSuperTime) / boss.superCooldown)
-    : 1;
+  // 4. Gray Super Cooldown Ring Around Boss
+  const superRatio = ['dash', 'charge', 'aftermath'].includes(boss.phase)
+    ? 1
+    : Math.min(1, (now - boss.lastSuperTime) / boss.superCooldown);
   ctx.save();
   ctx.beginPath();
   ctx.arc(boss.x, boss.y, boss.radius + 10, 0, Math.PI * 2);
@@ -253,7 +408,7 @@ export function drawRadialStrikeBoss(ctx, boss, now) {
   ctx.stroke();
   ctx.restore();
 
-  // 4. Red Round Body with Two Eyes
+  // 5. Red Round Body with Two Eyes
   ctx.beginPath();
   ctx.arc(boss.x, boss.y, boss.radius, 0, Math.PI * 2);
   ctx.fillStyle = boss.color;
@@ -274,12 +429,12 @@ export function drawRadialStrikeBoss(ctx, boss, now) {
 
     ctx.beginPath();
     ctx.ellipse(eyeX + 3, eyeY, 3.8, 5, 0, 0, Math.PI * 2);
-    ctx.fillStyle = boss.phase === 'charge' ? '#facc15' : '#1b1b20';
+    ctx.fillStyle = boss.phase === 'charge' ? '#facc15' : boss.phase.startsWith('spin') ? '#fb923c' : '#1b1b20';
     ctx.fill();
   }
   ctx.restore();
 
-  // 5. Reactive Elemental Shield
+  // 6. Reactive Elemental Shield
   if (boss.shieldUntil > now && boss.shieldElement) {
     const color = ELEMENT_COLORS[boss.shieldElement];
     ctx.save();
@@ -303,6 +458,9 @@ export function serializeRadialStrikeBoss(boss, now = performance.now()) {
     phase: boss.phase,
     phaseElapsed: Math.max(0, now - boss.phaseStartTime),
     superCooldownRemaining: Math.max(0, boss.lastSuperTime + boss.superCooldown - now),
+    spinCooldownRemaining: Math.max(0, boss.lastSpinTime + boss.spinCooldown - now),
+    meleeElapsed: Math.max(0, now - boss.lastMeleeTime),
+    slashAngle: boss.slashAngle,
     shieldElement: boss.shieldUntil > now ? boss.shieldElement : null,
     shieldRemaining: Math.max(0, boss.shieldUntil - now),
     pillars: boss.pillars.map((p) => ({ ...p }))
@@ -315,12 +473,19 @@ export function syncRadialStrikeBoss(boss, data, now = performance.now()) {
   boss.y = data.y;
   if (Number.isFinite(data.facingAngle)) boss.facingAngle = data.facingAngle;
 
-  if (['chase', 'dash', 'charge', 'aftermath'].includes(data.phase)) {
+  if (['chase', 'spinCharge', 'spinActive', 'dash', 'charge', 'aftermath'].includes(data.phase)) {
     boss.phase = data.phase;
     boss.phaseStartTime = now - Math.max(0, data.phaseElapsed || 0);
   }
   if (Number.isFinite(data.superCooldownRemaining)) {
     boss.lastSuperTime = now - (boss.superCooldown - Math.max(0, data.superCooldownRemaining));
+  }
+  if (Number.isFinite(data.spinCooldownRemaining)) {
+    boss.lastSpinTime = now - (boss.spinCooldown - Math.max(0, data.spinCooldownRemaining));
+  }
+  if (Number.isFinite(data.meleeElapsed) && data.meleeElapsed < boss.slashDuration) {
+    boss.lastMeleeTime = now - data.meleeElapsed;
+    if (Number.isFinite(data.slashAngle)) boss.slashAngle = data.slashAngle;
   }
   if (data.shieldElement && Object.hasOwn(ELEMENT_COLORS, data.shieldElement) && data.shieldRemaining > 0) {
     boss.shieldElement = data.shieldElement;
