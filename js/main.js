@@ -1,0 +1,164 @@
+import { MOVEMENT_KEYS, NETWORK_UPDATE_MS, WORLD_UPDATE_MS } from './config.js';
+import { state, isPetrified, currentChargeRatio, getPlayerElements, clearPlayerCharge } from './state.js';
+import { getActiveScene } from './scenes/scene-manager.js';
+import {
+  createPlayer, updatePlayer, updateProjectiles,
+  updateLocalChargeState, updateElementCombinations, spawnVolley
+} from './physics.js';
+import {
+  dom, fitArena, setMenuOpen, selectElement, setElementSelectionLocked,
+  renderSceneExplorer, setSceneExplorerVisible, setOnSceneSelect, initUiEvents
+} from './ui.js';
+import { send, changeScene, broadcastWorldState, startHosting, startJoining } from './network.js';
+import { renderFrame } from './renderer.js';
+
+const ctx = dom.canvas.getContext('2d');
+state.players.set(state.myId, createPlayer(state.myId));
+
+function updateMouseWorldCoords(clientX, clientY) {
+  const bounds = dom.canvas.getBoundingClientRect();
+  const canvasX = ((clientX - bounds.left) * dom.canvas.width) / bounds.width;
+  const canvasY = ((clientY - bounds.top) * dom.canvas.height) / bounds.height;
+  if (getActiveScene().useCamera) {
+    state.mouse.x = canvasX - dom.canvas.width / 2 + state.camera.x;
+    state.mouse.y = canvasY - dom.canvas.height / 2 + state.camera.y;
+  } else {
+    state.mouse.x = canvasX;
+    state.mouse.y = canvasY;
+  }
+}
+
+function finishCharge() {
+  if (state.chargeStartedAt === null) return;
+  const chargeRatio = currentChargeRatio();
+  state.chargeStartedAt = null;
+  setElementSelectionLocked(false);
+
+  const player = state.players.get(state.myId);
+  if (!player) return;
+  if (isPetrified(player, performance.now())) {
+    player.isCharging = false;
+    player.chargeRatio = 0;
+    return;
+  }
+
+  player.chargeElement = state.selectedElement;
+  player.isCharging = true;
+  player.chargeRatio = chargeRatio;
+  player.angle = Math.atan2(state.mouse.y - player.y, state.mouse.x - player.x);
+
+  if (state.isHost) {
+    updateElementCombinations();
+    const spawned = spawnVolley(player, getPlayerElements(player), player.angle, chargeRatio);
+    clearPlayerCharge(player);
+    if (spawned) broadcastWorldState();
+    return;
+  }
+
+  if (state.hostConn) {
+    send(state.hostConn, { type: 'fire', element: state.selectedElement, angle: player.angle, charge: chargeRatio });
+    player.isCharging = false;
+    player.chargeRatio = 0;
+    return;
+  }
+
+  spawnVolley(player, getPlayerElements(player), player.angle, chargeRatio);
+  clearPlayerCharge(player);
+}
+
+window.addEventListener('keydown', (event) => {
+  if (event.code === 'Escape') {
+    event.preventDefault();
+    setMenuOpen(!state.menuOpen);
+    return;
+  }
+  const target = event.target;
+  if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
+  const element = { Digit1: 'fire', Digit2: 'water', Digit3: 'earth' }[event.code];
+  if (element) selectElement(element);
+  if (state.menuOpen) return;
+  if (MOVEMENT_KEYS.has(event.code)) event.preventDefault();
+  state.keys.add(event.code);
+});
+
+window.addEventListener('keyup', (event) => state.keys.delete(event.code));
+window.addEventListener('blur', () => {
+  state.keys.clear();
+  finishCharge();
+});
+
+dom.canvas.addEventListener('pointerdown', (event) => {
+  dom.canvas.focus();
+  if (event.button !== 0 || state.chargeStartedAt !== null) return;
+  const player = state.players.get(state.myId);
+  if (player && isPetrified(player, performance.now())) return;
+  updateMouseWorldCoords(event.clientX, event.clientY);
+  state.chargeStartedAt = performance.now();
+  setElementSelectionLocked(true);
+  if (dom.canvas.setPointerCapture) dom.canvas.setPointerCapture(event.pointerId);
+});
+
+dom.canvas.addEventListener('mousemove', (event) => updateMouseWorldCoords(event.clientX, event.clientY));
+window.addEventListener('pointermove', (event) => {
+  if (state.chargeStartedAt !== null) updateMouseWorldCoords(event.clientX, event.clientY);
+});
+window.addEventListener('pointerup', (event) => {
+  if (event.button === 0) finishCharge();
+});
+window.addEventListener('pointercancel', finishCharge);
+window.addEventListener('resize', fitArena);
+
+setOnSceneSelect(changeScene);
+initUiEvents(startHosting, startJoining);
+renderSceneExplorer();
+setSceneExplorerVisible(true);
+fitArena();
+setMenuOpen(true);
+
+let lastNetworkUpdate = 0;
+let lastWorldUpdate = 0;
+let previousFrame = performance.now();
+
+function frame(now) {
+  const deltaSeconds = Math.min((now - previousFrame) / 1000, 0.05);
+  previousFrame = now;
+
+  if (!state.hostConn) {
+    getActiveScene().update(now, () => {
+      state.chargeStartedAt = null;
+      setElementSelectionLocked(false);
+    });
+  }
+
+  updatePlayer(deltaSeconds, now);
+  updateProjectiles(deltaSeconds, now);
+  updateLocalChargeState(now);
+  if (state.isHost) updateElementCombinations();
+  renderFrame(ctx, dom.canvas, now);
+
+  if (now - lastNetworkUpdate >= NETWORK_UPDATE_MS) {
+    const player = state.players.get(state.myId);
+    if (player && state.hostConn) {
+      send(state.hostConn, {
+        type: 'state',
+        x: player.x,
+        y: player.y,
+        angle: player.angle,
+        chargeElement: state.selectedElement,
+        isCharging: state.chargeStartedAt !== null,
+        chargeRatio: currentChargeRatio(now)
+      });
+    }
+    lastNetworkUpdate = now;
+  }
+
+  if (state.isHost && now - lastWorldUpdate >= WORLD_UPDATE_MS) {
+    broadcastWorldState();
+    lastWorldUpdate = now;
+  }
+
+  requestAnimationFrame(frame);
+}
+
+requestAnimationFrame(frame);
+

@@ -1,0 +1,30 @@
+export const CANVAS_WIDTH = 960;
+export const CANVAS_HEIGHT = 540;
+
+export const PLAYER_SIZE = 44;
+export const PLAYER_HIT_RADIUS = PLAYER_SIZE / Math.SQRT2;
+export const MOVE_SPEED = 240;
+
+export const PROJECTILE_RADIUS = 8;
+export const MAX_CHARGE_RADIUS = PLAYER_SIZE * 3;
+export const PROJECTILE_SPEED = 520;
+export const PROJECTILE_LIFETIME = 2.5;
+export const MAX_CHARGE_MS = 400;
+
+export const NETWORK_UPDATE_MS = 50;
+export const WORLD_UPDATE_MS = 100;
+
+export const ELEMENT_COLORS = Object.freeze({
+  fire: '#ef4444',
+  water: '#3b82f6',
+  earth: '#22c55e'
+});
+export const ELEMENT_ORDER = Object.keys(ELEMENT_COLORS);
+
+export const MOVEMENT_KEYS = new Set([
+  'KeyW', 'KeyA', 'KeyS', 'KeyD',
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'
+]);
+
+export const PEER_SERVER_HOST = new URLSearchParams(window.location.search).get('peerServer')
+  || 'https://onrender.com';

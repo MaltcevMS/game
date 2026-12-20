@@ -1,0 +1,45 @@
+import { CANVAS_WIDTH, CANVAS_HEIGHT, ELEMENT_COLORS, ELEMENT_ORDER } from './config.js';
+
+export const state = {
+  myId: 'local',
+  activeSceneId: 'arena',
+  selectedElement: 'fire',
+  menuOpen: true,
+  chargeStartedAt: null,
+  hasAuthoritativePlayerState: false,
+  isHost: false,
+  hostConn: null,
+  players: new Map(),
+  projectiles: new Map(),
+  floatingDamage: new Map(),
+  keys: new Set(),
+  shotCounters: new Map(),
+  bossHitCount: 0,
+  mouse: { x: CANVAS_WIDTH / 2, y: CANVAS_HEIGHT / 2 },
+  camera: { x: CANVAS_WIDTH / 2, y: CANVAS_HEIGHT / 2 }
+};
+
+export function isPetrified(player, now = performance.now()) {
+  return player.petrifiedUntil > now;
+}
+
+export function currentChargeRatio(now = performance.now()) {
+  if (state.chargeStartedAt === null) return 0;
+  const progress = Math.min(1, (now - state.chargeStartedAt) / 400);
+  return 1 - (1 - progress) ** 2;
+}
+
+export function getPlayerElements(player) {
+  const combined = new Set(
+    (player.comboElements || []).filter((el) => Object.hasOwn(ELEMENT_COLORS, el))
+  );
+  const activeElement = player.id === state.myId ? state.selectedElement : player.chargeElement;
+  if (Object.hasOwn(ELEMENT_COLORS, activeElement)) combined.add(activeElement);
+  return ELEMENT_ORDER.filter((el) => combined.has(el));
+}
+
+export function clearPlayerCharge(player) {
+  player.isCharging = false;
+  player.chargeRatio = 0;
+  player.comboElements = [];
+}

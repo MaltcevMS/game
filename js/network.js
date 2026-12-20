@@ -1,0 +1,395 @@
+import {
+  PEER_SERVER_HOST, ELEMENT_COLORS, ELEMENT_ORDER,
+  PLAYER_SIZE, PLAYER_HIT_RADIUS, PROJECTILE_RADIUS
+} from './config.js';
+import { state, isPetrified, getPlayerElements, clearPlayerCharge } from './state.js';
+import { getActiveScene, applyScene, resetPlayersForScene, resolveSceneObstacleCollisions } from './scenes/scene-manager.js';
+import { createPlayer, updateElementCombinations, spawnVolley } from './physics.js';
+import {
+  dom, setNetworkUiLocked, setStatus, setSceneExplorerCollapsed,
+  renderSceneExplorer, setMenuOpen, setElementSelectionLocked
+} from './ui.js';
+
+const clientConns = new Map();
+let peer = null;
+let hostInitialized = false;
+let peerReconnectTimer = null;
+
+export function send(connection, message) {
+  if (connection && connection.open) connection.send(message);
+}
+
+export function changeScene(sceneId) {
+  if (sceneId === state.activeSceneId) return;
+  if (state.hostConn) {
+    if (state.hostConn.open) send(state.hostConn, { type: 'scene-request', sceneId });
+    else setStatus('Cannot change scene while disconnected from the host.');
+    return;
+  }
+  if (!applyScene(sceneId)) return;
+  renderSceneExplorer();
+  resetPlayersForScene(() => setElementSelectionLocked(false));
+  if (state.isHost) broadcastWorldState();
+}
+
+export function getWorldState() {
+  const now = performance.now();
+  const scene = getActiveScene();
+  return {
+    type: 'world',
+    sceneId: state.activeSceneId,
+    players: Array.from(state.players.values(), (p) => ({
+      id: p.id,
+      x: p.x,
+      y: p.y,
+      angle: p.angle,
+      hp: p.hp,
+      petrifiedFor: Math.max(0, p.petrifiedUntil - now),
+      hitFor: Math.max(0, p.hitUntil - now),
+      chargeElement: p.chargeElement,
+      isCharging: p.isCharging,
+      chargeRatio: p.chargeRatio,
+      comboElements: getPlayerElements(p)
+    })),
+    projectiles: Array.from(state.projectiles.values(), (proj) => ({ ...proj })),
+    bossHits: Array.from(state.floatingDamage.values(), (hit) => ({
+      id: hit.id,
+      element: hit.element,
+      x: hit.x,
+      y: hit.y,
+      age: Math.max(0, now - hit.startTime)
+    })),
+    sceneState: scene.serialize(now)
+  };
+}
+
+export function broadcastWorldState() {
+  const world = getWorldState();
+  for (const conn of clientConns.values()) send(conn, world);
+}
+
+function generateShortId() {
+  return 'arena-' + Math.random().toString(36).substring(2, 7).toUpperCase();
+}
+
+function createPeer(id) {
+  const options = { host: PEER_SERVER_HOST, port: 443, path: '/', secure: true };
+  return id ? new Peer(id, options) : new Peer(options);
+}
+
+function reconnectPeerSignaling() {
+  if (!peer || peer.destroyed || !peer.disconnected || peerReconnectTimer !== null) return;
+  peerReconnectTimer = setTimeout(() => {
+    peerReconnectTimer = null;
+    if (!peer || peer.destroyed || !peer.disconnected) return;
+    try {
+      peer.reconnect();
+    } catch (error) {
+      setStatus(`Signaling reconnect failed: ${error.message}`);
+      reconnectPeerSignaling();
+    }
+  }, 1000);
+}
+
+function watchPeerSignaling(currentPeer) {
+  currentPeer.on('disconnected', () => {
+    setStatus(state.isHost
+      ? 'Room signaling lost; reconnecting so more players can join...'
+      : 'Signaling lost; reconnecting...');
+    reconnectPeerSignaling();
+  });
+  currentPeer.on('open', () => {
+    if (peerReconnectTimer !== null) {
+      clearTimeout(peerReconnectTimer);
+      peerReconnectTimer = null;
+    }
+  });
+}
+
+function disposePeer() {
+  if (peerReconnectTimer !== null) {
+    clearTimeout(peerReconnectTimer);
+    peerReconnectTimer = null;
+  }
+  const connection = state.hostConn;
+  state.hostConn = null;
+  if (connection) connection.close();
+  if (peer && !peer.destroyed) peer.destroy();
+  peer = null;
+  hostInitialized = false;
+  state.isHost = false;
+}
+
+function acceptPlayerState(playerId, message) {
+  const player = state.players.get(playerId);
+  if (!player || !Number.isFinite(message.x) || !Number.isFinite(message.y) || !Number.isFinite(message.angle)) return;
+  if (player.petrifiedUntil > performance.now()) return;
+  if (Object.hasOwn(ELEMENT_COLORS, message.chargeElement)) player.chargeElement = message.chargeElement;
+  if (typeof message.isCharging === 'boolean') player.isCharging = message.isCharging;
+  if (Number.isFinite(message.chargeRatio)) player.chargeRatio = Math.max(0, Math.min(1, message.chargeRatio));
+  if (!player.isCharging) player.chargeRatio = 0;
+  player.angle = message.angle;
+  const scene = getActiveScene();
+  player.x = Math.max(PLAYER_SIZE / 2, Math.min(scene.width - PLAYER_SIZE / 2, message.x));
+  player.y = Math.max(PLAYER_SIZE / 2, Math.min(scene.height - PLAYER_SIZE / 2, message.y));
+  resolveSceneObstacleCollisions(player, PLAYER_HIT_RADIUS);
+}
+
+function handleHostMessage(connection, message) {
+  if (!message || typeof message !== 'object') return;
+  if (message.type === 'scene-request' && state.players.has(connection.peer)) {
+    changeScene(message.sceneId);
+    return;
+  }
+  if (message.type === 'state' && state.players.has(connection.peer)) {
+    acceptPlayerState(connection.peer, message);
+    return;
+  }
+  if (message.type === 'fire' && state.players.has(connection.peer)) {
+    const player = state.players.get(connection.peer);
+    if (!Object.hasOwn(ELEMENT_COLORS, message.element) || !Number.isFinite(message.charge)) return;
+    if (isPetrified(player, performance.now())) return;
+    player.chargeElement = message.element;
+    player.isCharging = true;
+    player.chargeRatio = Math.max(0, Math.min(1, message.charge));
+    updateElementCombinations();
+    const spawned = spawnVolley(player, getPlayerElements(player), message.angle, player.chargeRatio);
+    clearPlayerCharge(player);
+    if (spawned) broadcastWorldState();
+    return;
+  }
+  if (message.type === 'ready') send(connection, getWorldState());
+}
+
+function setupHostConnection(connection) {
+  connection.on('open', () => {
+    if (clientConns.has(connection.peer)) {
+      connection.close();
+      return;
+    }
+    clientConns.set(connection.peer, connection);
+    state.players.set(connection.peer, createPlayer(connection.peer));
+    setStatus(`Hosting (${state.players.size} players)`);
+    broadcastWorldState();
+  });
+  connection.on('data', (msg) => handleHostMessage(connection, msg));
+  connection.on('close', () => {
+    clientConns.delete(connection.peer);
+    state.players.delete(connection.peer);
+    setStatus(`Hosting (${state.players.size} players)`);
+    broadcastWorldState();
+  });
+  connection.on('error', () => setStatus('A player connection encountered an error.'));
+}
+
+export function startHosting() {
+  if (typeof Peer === 'undefined') {
+    setStatus('Could not load multiplayer. Check your internet connection.');
+    return;
+  }
+  disposePeer();
+  setNetworkUiLocked(true);
+  setStatus('Creating room...');
+  peer = createPeer(generateShortId());
+  hostInitialized = false;
+  watchPeerSignaling(peer);
+
+  peer.on('open', (id) => {
+    state.isHost = true;
+    if (hostInitialized) {
+      setStatus(`Hosting (${state.players.size} players)`);
+      return;
+    }
+    hostInitialized = true;
+    setSceneExplorerCollapsed(false);
+    const localPlayer = state.players.get(state.myId);
+    state.players.clear();
+    state.myId = id;
+    localPlayer.id = id;
+    state.players.set(state.myId, localPlayer);
+    state.hasAuthoritativePlayerState = true;
+    renderSceneExplorer();
+    dom.roomCodeDisplay.textContent = id;
+    dom.roomCodeDisplay.hidden = false;
+    dom.copyBtn.hidden = false;
+    setStatus('Hosting (1 player)');
+    setMenuOpen(false);
+    dom.canvas.focus();
+  });
+
+  peer.on('connection', setupHostConnection);
+  peer.on('error', (error) => {
+    if (!hostInitialized) {
+      setStatus(error.type === 'unavailable-id'
+        ? 'Room code is already in use. Try hosting again.'
+        : `Could not create room: ${error.type}`);
+      setNetworkUiLocked(false);
+      disposePeer();
+    } else {
+      setStatus(`Signaling error: ${error.type}. Reconnecting...`);
+      reconnectPeerSignaling();
+    }
+  });
+}
+
+function syncBossHits(hits, now) {
+  if (!Array.isArray(hits)) return;
+  const activeIds = new Set();
+  for (const hit of hits) {
+    if (!hit || typeof hit.id !== 'string' || !Object.hasOwn(ELEMENT_COLORS, hit.element)
+      || ![hit.x, hit.y, hit.age].every(Number.isFinite)) continue;
+    const age = Math.max(0, Math.min(900, hit.age));
+    activeIds.add(hit.id);
+    if (!state.floatingDamage.has(hit.id)) {
+      state.floatingDamage.set(hit.id, {
+        id: hit.id,
+        element: hit.element,
+        x: hit.x,
+        y: hit.y,
+        startTime: now - age,
+        duration: 900
+      });
+    }
+  }
+  for (const id of state.floatingDamage.keys()) {
+    if (!activeIds.has(id)) state.floatingDamage.delete(id);
+  }
+}
+
+export function startJoining() {
+  if (typeof Peer === 'undefined') {
+    setStatus('Could not load multiplayer. Check your internet connection.');
+    return;
+  }
+  const roomId = dom.joinInput.value.trim();
+  if (!roomId) {
+    setStatus('Enter a room code to join.');
+    dom.joinInput.focus();
+    return;
+  }
+  disposePeer();
+  setNetworkUiLocked(true);
+  setStatus('Connecting...');
+  state.hasAuthoritativePlayerState = false;
+  peer = createPeer();
+  watchPeerSignaling(peer);
+  let connectionStarted = false;
+
+  peer.on('open', () => {
+    if (connectionStarted) return;
+    connectionStarted = true;
+    const connection = peer.connect(roomId, { reliable: true });
+    state.hostConn = connection;
+
+    connection.on('open', () => {
+      state.myId = peer.id;
+      const localPlayer = state.players.get('local');
+      state.players.clear();
+      localPlayer.id = state.myId;
+      state.players.set(state.myId, localPlayer);
+      send(state.hostConn, { type: 'ready' });
+      setStatus('Joined room');
+      dom.canvas.focus();
+    });
+
+    connection.on('data', (message) => {
+      if (!message || message.type !== 'world' || !Array.isArray(message.players)) return;
+      const sceneChanged = typeof message.sceneId === 'string'
+        && message.sceneId !== state.activeSceneId && applyScene(message.sceneId);
+      if (sceneChanged) {
+        renderSceneExplorer();
+        state.chargeStartedAt = null;
+        setElementSelectionLocked(false);
+      }
+      const now = performance.now();
+      for (const remote of message.players) {
+        if (!remote || typeof remote.id !== 'string') continue;
+        if (![remote.x, remote.y, remote.angle, remote.hp].every(Number.isFinite)) continue;
+        const petrifiedFor = Number.isFinite(remote.petrifiedFor) ? Math.max(0, remote.petrifiedFor) : 0;
+        const hitFor = Number.isFinite(remote.hitFor) ? Math.max(0, remote.hitFor) : 0;
+        const comboElements = Array.isArray(remote.comboElements)
+          ? ELEMENT_ORDER.filter((el) => remote.comboElements.includes(el))
+          : [];
+
+        if (remote.id === state.myId) {
+          const local = state.players.get(state.myId);
+          if (local) {
+            if (!state.hasAuthoritativePlayerState || sceneChanged) {
+              local.x = remote.x;
+              local.y = remote.y;
+              local.angle = remote.angle;
+              state.hasAuthoritativePlayerState = true;
+            }
+            local.petrifiedUntil = now + petrifiedFor;
+            local.hitUntil = now + hitFor;
+            local.comboElements = comboElements;
+            if (petrifiedFor > 0) {
+              state.chargeStartedAt = null;
+              local.isCharging = false;
+              local.chargeRatio = 0;
+              setElementSelectionLocked(false);
+            }
+          }
+          continue;
+        }
+
+        state.players.set(remote.id, {
+          id: remote.id,
+          x: remote.x,
+          y: remote.y,
+          angle: remote.angle,
+          hp: remote.hp,
+          petrifiedUntil: now + petrifiedFor,
+          hitUntil: now + hitFor,
+          chargeElement: Object.hasOwn(ELEMENT_COLORS, remote.chargeElement) ? remote.chargeElement : 'fire',
+          isCharging: remote.isCharging === true,
+          chargeRatio: Number.isFinite(remote.chargeRatio) ? Math.max(0, Math.min(1, remote.chargeRatio)) : 0,
+          comboElements
+        });
+      }
+
+      for (const id of state.players.keys()) {
+        if (id !== state.myId && !message.players.some((p) => p && p.id === id)) state.players.delete(id);
+      }
+
+      getActiveScene().sync(message.sceneState, now);
+      syncBossHits(message.bossHits, now);
+
+      if (Array.isArray(message.projectiles)) {
+        state.projectiles.clear();
+        for (const proj of message.projectiles) {
+          if (!proj || typeof proj.id !== 'string' || !Object.hasOwn(ELEMENT_COLORS, proj.element)
+            || ![proj.x, proj.y, proj.originX, proj.originY, proj.age, proj.vx, proj.vy,
+              proj.life, proj.radius, proj.spiralPhase, proj.spiralRadius, proj.spin].every(Number.isFinite)
+            || typeof proj.spiral !== 'boolean' || proj.radius !== PROJECTILE_RADIUS) continue;
+          state.projectiles.set(proj.id, proj);
+        }
+      }
+    });
+
+    connection.on('close', () => {
+      if (state.hostConn !== connection) return;
+      state.hostConn = null;
+      setStatus('Disconnected from host.');
+      setNetworkUiLocked(false);
+    });
+
+    connection.on('error', (error) => {
+      if (state.hostConn !== connection) return;
+      setStatus(error.type === 'peer-unavailable'
+        ? 'Room host is unavailable. Ask them to host again and share the current code.'
+        : `Could not connect to that room: ${error.type}`);
+      setNetworkUiLocked(false);
+      disposePeer();
+    });
+  });
+
+  peer.on('error', (error) => {
+    setStatus(`Connection error: ${error.type}`);
+    if (error.type === 'network' || error.type === 'socket-error') return;
+    setNetworkUiLocked(false);
+    disposePeer();
+  });
+}
+
+

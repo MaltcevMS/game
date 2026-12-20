@@ -1,0 +1,154 @@
+import { state } from './state.js';
+import { SCENES } from './scenes/scene-manager.js';
+
+export const dom = {
+  canvas: document.getElementById('gameCanvas'),
+  arenaStage: document.getElementById('arenaStage'),
+  hostBtn: document.getElementById('hostBtn'),
+  joinBtn: document.getElementById('joinBtn'),
+  joinInput: document.getElementById('joinInput'),
+  roomCodeDisplay: document.getElementById('roomCodeDisplay'),
+  copyBtn: document.getElementById('copyBtn'),
+  statusEl: document.getElementById('status'),
+  menuBtn: document.getElementById('menuBtn'),
+  menuOverlay: document.getElementById('gameMenu'),
+  closeMenuBtn: document.getElementById('closeMenuBtn'),
+  featureExplorer: document.getElementById('featureExplorer'),
+  sceneSearch: document.getElementById('sceneSearch'),
+  bossesFolder: document.getElementById('bossesFolder'),
+  bossesScenes: document.getElementById('bossesScenes'),
+  roomsFolder: document.getElementById('roomsFolder'),
+  roomsScenes: document.getElementById('roomsScenes'),
+  scenePanelBtn: document.getElementById('scenePanelBtn'),
+  elementButtons: {
+    fire: document.getElementById('fireElementBtn'),
+    water: document.getElementById('waterElementBtn'),
+    earth: document.getElementById('earthElementBtn')
+  }
+};
+
+let onSceneSelectCallback = null;
+export function setOnSceneSelect(cb) {
+  onSceneSelectCallback = cb;
+}
+
+export function setNetworkUiLocked(locked) {
+  dom.hostBtn.disabled = locked;
+  dom.joinBtn.disabled = locked;
+  dom.joinInput.disabled = locked;
+}
+
+export function setStatus(message) {
+  dom.statusEl.textContent = message;
+}
+
+export function fitArena() {
+  const aspectRatio = dom.canvas.width / dom.canvas.height;
+  const width = Math.min(dom.arenaStage.clientWidth, dom.arenaStage.clientHeight * aspectRatio);
+  dom.canvas.style.width = `${width}px`;
+  dom.canvas.style.height = `${width / aspectRatio}px`;
+}
+
+export function setSceneExplorerVisible(visible) {
+  dom.featureExplorer.hidden = !visible;
+  dom.scenePanelBtn.hidden = !visible;
+  document.body.classList.toggle('feature-explorer-visible', visible);
+  if (!visible) document.body.classList.remove('feature-explorer-collapsed');
+  requestAnimationFrame(fitArena);
+}
+
+export function setSceneExplorerCollapsed(collapsed) {
+  document.body.classList.toggle('feature-explorer-collapsed', collapsed);
+  dom.scenePanelBtn.setAttribute('aria-expanded', String(!collapsed));
+  dom.scenePanelBtn.textContent = collapsed ? 'Scenes' : 'Hide scenes';
+  requestAnimationFrame(fitArena);
+}
+
+export function renderSceneExplorer() {
+  const query = dom.sceneSearch.value.trim().toLocaleLowerCase();
+  for (const [folder, folderButton, sceneList] of [
+    ['Bosses', dom.bossesFolder, dom.bossesScenes],
+    ['Rooms', dom.roomsFolder, dom.roomsScenes]
+  ]) {
+    const filtered = SCENES.filter(
+      (scene) => scene.folder === folder && scene.name.toLocaleLowerCase().includes(query)
+    );
+    sceneList.replaceChildren(...filtered.map((scene) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'scene-button';
+      btn.textContent = scene.name;
+      btn.setAttribute('aria-current', String(scene.id === state.activeSceneId));
+      btn.addEventListener('click', () => onSceneSelectCallback && onSceneSelectCallback(scene.id));
+      return btn;
+    }));
+    folderButton.hidden = filtered.length === 0;
+    sceneList.hidden = filtered.length === 0 || folderButton.getAttribute('aria-expanded') !== 'true';
+  }
+}
+
+export function setMenuOpen(open) {
+  state.menuOpen = open;
+  dom.menuOverlay.hidden = !open;
+  dom.menuBtn.setAttribute('aria-expanded', String(open));
+  if (open) {
+    state.keys.clear();
+    dom.closeMenuBtn.focus();
+  } else {
+    dom.canvas.focus();
+  }
+}
+
+export function selectElement(element) {
+  if (state.chargeStartedAt !== null) return;
+  state.selectedElement = element;
+  for (const [name, button] of Object.entries(dom.elementButtons)) {
+    button.setAttribute('aria-pressed', String(name === state.selectedElement));
+  }
+}
+
+export function setElementSelectionLocked(locked) {
+  for (const button of Object.values(dom.elementButtons)) button.disabled = locked;
+}
+
+export function initUiEvents(onHost, onJoin) {
+  dom.hostBtn.addEventListener('click', onHost);
+  dom.joinBtn.addEventListener('click', onJoin);
+  dom.menuBtn.addEventListener('click', () => setMenuOpen(!state.menuOpen));
+  dom.closeMenuBtn.addEventListener('click', () => setMenuOpen(false));
+  dom.sceneSearch.addEventListener('input', renderSceneExplorer);
+
+  for (const [folderBtn, listEl] of [
+    [dom.bossesFolder, dom.bossesScenes],
+    [dom.roomsFolder, dom.roomsScenes]
+  ]) {
+    folderBtn.addEventListener('click', () => {
+      const expanded = folderBtn.getAttribute('aria-expanded') !== 'true';
+      folderBtn.setAttribute('aria-expanded', String(expanded));
+      listEl.hidden = !expanded;
+    });
+  }
+
+  dom.scenePanelBtn.addEventListener('click', () => {
+    setSceneExplorerCollapsed(!document.body.classList.contains('feature-explorer-collapsed'));
+  });
+  dom.menuOverlay.addEventListener('click', (e) => {
+    if (e.target === dom.menuOverlay) setMenuOpen(false);
+  });
+  for (const [el, btn] of Object.entries(dom.elementButtons)) {
+    btn.addEventListener('click', () => selectElement(el));
+  }
+  dom.joinInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !dom.joinBtn.disabled) onJoin();
+  });
+  dom.copyBtn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(dom.roomCodeDisplay.textContent);
+      dom.copyBtn.textContent = 'Copied!';
+      setTimeout(() => { dom.copyBtn.textContent = 'Copy'; }, 1200);
+    } catch {
+      setStatus('Copy failed. Select and copy the room code.');
+    }
+  });
+}
+
