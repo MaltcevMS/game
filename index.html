@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Elemental Arena - Multiplayer Prototype</title>
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="https://unpkg.com"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
     body {
@@ -305,6 +305,31 @@
         { id: 'arena', name: 'Arena', folder: 'Rooms' }
       ]);
       const MOVEMENT_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+
+      const SWEEP_LASER_LENGTH = 400;
+      const GORGONA_ARENA_SIZE = SWEEP_LASER_LENGTH * 2 * 1.5; // 1200x1200
+      const OBSTACLE_DIST = 520;
+      const OBSTACLE_RADIUS = 38;
+      const OBSTACLE_ANGLES = [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75];
+
+      function getWorldDimensions(sceneId = activeSceneId) {
+        return sceneId === 'gorgona'
+          ? { width: GORGONA_ARENA_SIZE, height: GORGONA_ARENA_SIZE }
+          : { width: canvas.width, height: canvas.height };
+      }
+
+      function getSceneObstacles(sceneId = activeSceneId) {
+        if (sceneId !== 'gorgona') return [];
+        const { width, height } = getWorldDimensions(sceneId);
+        const cx = width / 2;
+        const cy = height / 2;
+        return OBSTACLE_ANGLES.map((angle) => ({
+          x: cx + Math.cos(angle) * OBSTACLE_DIST,
+          y: cy + Math.sin(angle) * OBSTACLE_DIST,
+          radius: OBSTACLE_RADIUS
+        }));
+      }
+
       const boss = {
         x: canvas.width / 2,
         y: canvas.height / 2,
@@ -318,23 +343,23 @@
         coneRange: 300,
         coneHalfAngle: Math.PI / 6,
         stunDuration: 3000,
+        sweepStartAngle: -Math.PI / 2,
         sweepChargeDuration: 250,
-        sweepLength: Math.max(canvas.width / 2, canvas.height / 2),
+        sweepLength: SWEEP_LASER_LENGTH,
         sweepDuration: 4000,
-        sweepAngularSpeed: Math.PI / 2,
+        sweepAngularSpeed: (Math.PI * 2) / 4,
         sweepBeamWidth: 16,
-        snipeTrackDuration: 700,
-        snipeChargeDuration: 500,
+        snipeTrackDuration: 2000,
         snipeFireDuration: 450,
         snipeBeamWidth: 22,
-        snipeMaxLength: Math.hypot(canvas.width, canvas.height),
+        snipeMaxLength: Math.hypot(GORGONA_ARENA_SIZE, GORGONA_ARENA_SIZE),
         betweenAttacksDelay: 600,
         nextDecisionTime: performance.now(),
         activeAttack: null
       };
       const PLAYER_HIT_RADIUS = PLAYER_SIZE / Math.SQRT2;
       const peerServerHost = new URLSearchParams(window.location.search).get('peerServer')
-        || 'maltcevms-elemental-arena-peer.onrender.com';
+        || 'https://onrender.com';
       const players = new Map();
       const projectiles = new Map();
       const floatingDamage = new Map();
@@ -347,6 +372,7 @@
         earth: document.getElementById('earthElementBtn')
       };
       const mouse = { x: canvas.width / 2, y: canvas.height / 2 };
+      const camera = { x: canvas.width / 2, y: canvas.height / 2 };
       let peer = null;
       let hostConn = null;
       let isHost = false;
@@ -363,13 +389,31 @@
       let bossHitCount = 0;
       let previousFrame = performance.now();
 
+      function resolveObstacleCollisions(entity, entityRadius = PLAYER_HIT_RADIUS) {
+        for (const obs of getSceneObstacles()) {
+          const dx = entity.x - obs.x;
+          const dy = entity.y - obs.y;
+          const dist = Math.hypot(dx, dy);
+          const minDist = entityRadius + obs.radius;
+          if (minDist > dist) {
+            if (dist > 0) {
+              entity.x = obs.x + (dx / dist) * minDist;
+              entity.y = obs.y + (dy / dist) * minDist;
+            } else {
+              entity.x = obs.x + minDist;
+            }
+          }
+        }
+      }
+
       function createPlayer(id) {
+        const { width, height } = getWorldDimensions();
         const angle = Math.random() * Math.PI * 2;
         const distance = boss.radius + PLAYER_HIT_RADIUS + 20 + Math.random() * 60;
-        return {
+        const player = {
           id,
-          x: canvas.width / 2 + Math.cos(angle) * distance,
-          y: canvas.height / 2 + Math.sin(angle) * distance,
+          x: width / 2 + Math.cos(angle) * distance,
+          y: height / 2 + Math.sin(angle) * distance,
           angle: 0,
           hp: 10,
           petrifiedUntil: 0,
@@ -379,6 +423,8 @@
           chargeRatio: 0,
           comboElements: []
         };
+        resolveObstacleCollisions(player, PLAYER_HIT_RADIUS);
+        return player;
       }
 
       players.set(myId, createPlayer(myId));
@@ -431,9 +477,17 @@
         }
       }
 
+      function syncBossPositionForScene() {
+        const { width, height } = getWorldDimensions();
+        boss.x = width / 2;
+        boss.y = height / 2;
+        boss.snipeMaxLength = Math.hypot(width, height);
+      }
+
       function applyScene(sceneId) {
         if (!SCENES.some((scene) => scene.id === sceneId)) return false;
         activeSceneId = sceneId;
+        syncBossPositionForScene();
         renderSceneExplorer();
         return true;
       }
@@ -452,6 +506,8 @@
 
       function resetPlayersForScene() {
         const now = performance.now();
+        const { width, height } = getWorldDimensions();
+        syncBossPositionForScene();
         chargeStartedAt = null;
         setElementSelectionLocked(false);
         projectiles.clear();
@@ -469,16 +525,20 @@
         orderedPlayers.forEach((player, index) => {
           const angle = Math.PI * 2 * index / Math.max(orderedPlayers.length, 1);
           const distance = boss.radius + PLAYER_HIT_RADIUS + PLAYER_SIZE;
-          player.x = canvas.width / 2 + Math.cos(angle) * distance;
-          player.y = canvas.height / 2 + Math.sin(angle) * distance;
+          player.x = width / 2 + Math.cos(angle) * distance;
+          player.y = height / 2 + Math.sin(angle) * distance;
+          resolveObstacleCollisions(player, PLAYER_HIT_RADIUS);
           player.petrifiedUntil = 0;
           player.hitUntil = 0;
           player.comboElements = [];
           player.isCharging = false;
           player.chargeRatio = 0;
         });
+        if (localPlayer) {
+          camera.x = localPlayer.x;
+          camera.y = localPlayer.y;
+        }
       }
-
       function setSceneExplorerCollapsed(collapsed) {
         document.body.classList.toggle('feature-explorer-collapsed', collapsed);
         scenePanelBtn.setAttribute('aria-expanded', String(!collapsed));
@@ -586,7 +646,7 @@
           activeAttack.targetId = boss.activeAttack.targetId;
           activeAttack.lockedAngle = boss.activeAttack.lockedAngle;
           activeAttack.lockedPoint = boss.activeAttack.lockedPoint;
-          activeAttack.chargeStarted = boss.activeAttack.chargeStarted;
+          activeAttack.fired = boss.activeAttack.fired;
         } else if (activeAttack?.type === 'sweepLaser') {
           activeAttack.startAngle = boss.activeAttack.startAngle;
         }
@@ -636,8 +696,10 @@
         if (Number.isFinite(message.chargeRatio)) player.chargeRatio = Math.max(0, Math.min(1, message.chargeRatio));
         if (!player.isCharging) player.chargeRatio = 0;
         player.angle = message.angle;
-        player.x = Math.max(PLAYER_SIZE / 2, Math.min(canvas.width - PLAYER_SIZE / 2, message.x));
-        player.y = Math.max(PLAYER_SIZE / 2, Math.min(canvas.height - PLAYER_SIZE / 2, message.y));
+        const { width, height } = getWorldDimensions();
+        player.x = Math.max(PLAYER_SIZE / 2, Math.min(width - PLAYER_SIZE / 2, message.x));
+        player.y = Math.max(PLAYER_SIZE / 2, Math.min(height - PLAYER_SIZE / 2, message.y));
+        resolveObstacleCollisions(player, PLAYER_HIT_RADIUS);
       }
 
       function updateElementCombinations() {
@@ -656,7 +718,6 @@
             neighbors.get(second.id).push(first);
           }
         }
-
         const visited = new Set();
         for (const player of chargedPlayers) {
           if (visited.has(player.id) || neighbors.get(player.id).length === 0) continue;
@@ -701,6 +762,29 @@
 
       function getBossLaserLength(rangeFromCenter) {
         return Math.max(0, rangeFromCenter - (boss.radius - 12));
+      }
+
+      function getClippedBeamLength(startX, startY, angle, maxLength) {
+        const dirX = Math.cos(angle);
+        const dirY = Math.sin(angle);
+        let bestLen = maxLength;
+
+        for (const obs of getSceneObstacles()) {
+          const ocX = obs.x - startX;
+          const ocY = obs.y - startY;
+          const proj = ocX * dirX + ocY * dirY;
+          if (proj <= 0) continue;
+
+          const perpSq = ocX * ocX + ocY * ocY - proj * proj;
+          const rSq = obs.radius * obs.radius;
+          if (perpSq >= rSq) continue;
+
+          const hitDist = proj - Math.sqrt(rSq - perpSq);
+          if (hitDist >= 0 && hitDist < bestLen) {
+            bestLen = hitDist;
+          }
+        }
+        return bestLen;
       }
 
       function applyBossLaserHits(startX, startY, angle, length, beamWidth, now) {
@@ -765,7 +849,9 @@
           return;
         }
         if (hasPlayerInSweepRange()) {
-          boss.activeAttack = { type: 'sweepLaser', startTime: now, startAngle: boss.facingAngle };
+          const startAngle = activeSceneId === 'gorgona' ? boss.sweepStartAngle : boss.facingAngle;
+          boss.facingAngle = startAngle;
+          boss.activeAttack = { type: 'sweepLaser', startTime: now, startAngle };
           return;
         }
         boss.activeAttack = {
@@ -774,7 +860,7 @@
           targetId: target.id,
           lockedAngle: Math.atan2(target.y - boss.y, target.x - boss.x),
           lockedPoint: { x: target.x, y: target.y },
-          chargeStarted: false
+          fired: false
         };
       }
 
@@ -814,7 +900,6 @@
           }
           return;
         }
-
         if (attack.type === 'sweepLaser') {
           if (boss.sweepChargeDuration > elapsed) {
             boss.facingAngle = attack.startAngle;
@@ -832,8 +917,7 @@
         }
 
         const trackEnd = boss.snipeTrackDuration;
-        const chargeEnd = trackEnd + boss.snipeChargeDuration;
-        const fireEnd = chargeEnd + boss.snipeFireDuration;
+        const fireEnd = trackEnd + boss.snipeFireDuration;
         if (elapsed < trackEnd) {
           const target = players.get(attack.targetId) || findBossTarget();
           if (target) {
@@ -842,18 +926,17 @@
             boss.facingAngle = attack.lockedAngle;
           }
         } else {
-          if (!attack.chargeStarted) {
-            attack.chargeStarted = true;
+          if (!attack.fired) {
+            attack.fired = true;
             attack.lockedAngle = Math.atan2(
               attack.lockedPoint.y - boss.y,
               attack.lockedPoint.x - boss.x
             );
           }
           boss.facingAngle = attack.lockedAngle;
-          if (elapsed >= chargeEnd) {
-            const eye = getBossEyePosition();
-            applyBossLaserHits(eye.x, eye.y, attack.lockedAngle, getBossLaserLength(boss.snipeMaxLength), boss.snipeBeamWidth, now);
-          }
+          const eye = getBossEyePosition();
+          const beamLen = getClippedBeamLength(eye.x, eye.y, attack.lockedAngle, getBossLaserLength(boss.snipeMaxLength));
+          applyBossLaserHits(eye.x, eye.y, attack.lockedAngle, beamLen, boss.snipeBeamWidth, now);
         }
         if (elapsed >= fireEnd) {
           boss.activeAttack = null;
@@ -890,7 +973,7 @@
           syncedAttack.targetId = typeof attack.targetId === 'string' ? attack.targetId : '';
           syncedAttack.lockedAngle = attack.lockedAngle;
           syncedAttack.lockedPoint = { x: attack.lockedPoint.x, y: attack.lockedPoint.y };
-          syncedAttack.chargeStarted = attack.chargeStarted === true;
+          syncedAttack.fired = attack.fired === true;
         }
         boss.activeAttack = syncedAttack;
       }
@@ -1000,7 +1083,6 @@
         spawnVolley(player, getPlayerElements(player), player.angle, chargeRatio);
         clearPlayerCharge(player);
       }
-
       function handleHostMessage(connection, message) {
         if (!message || typeof message !== 'object') return;
         if (message.type === 'scene-request' && players.has(connection.peer)) {
@@ -1262,6 +1344,19 @@
         }
       });
 
+      function updateMouseWorldCoords(clientX, clientY) {
+        const bounds = canvas.getBoundingClientRect();
+        const canvasX = (clientX - bounds.left) * canvas.width / bounds.width;
+        const canvasY = (clientY - bounds.top) * canvas.height / bounds.height;
+        if (activeSceneId === 'gorgona') {
+          mouse.x = canvasX - canvas.width / 2 + camera.x;
+          mouse.y = canvasY - canvas.height / 2 + camera.y;
+        } else {
+          mouse.x = canvasX;
+          mouse.y = canvasY;
+        }
+      }
+
       window.addEventListener('keydown', (event) => {
         if (event.code === 'Escape') {
           event.preventDefault();
@@ -1286,20 +1381,17 @@
         if (event.button !== 0 || chargeStartedAt !== null) return;
         const player = players.get(myId);
         if (player && isPetrified(player, performance.now())) return;
+        updateMouseWorldCoords(event.clientX, event.clientY);
         chargeStartedAt = performance.now();
         setElementSelectionLocked(true);
         if (canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId);
       });
       canvas.addEventListener('mousemove', (event) => {
-        const bounds = canvas.getBoundingClientRect();
-        mouse.x = (event.clientX - bounds.left) * canvas.width / bounds.width;
-        mouse.y = (event.clientY - bounds.top) * canvas.height / bounds.height;
+        updateMouseWorldCoords(event.clientX, event.clientY);
       });
       window.addEventListener('pointermove', (event) => {
         if (chargeStartedAt === null) return;
-        const bounds = canvas.getBoundingClientRect();
-        mouse.x = (event.clientX - bounds.left) * canvas.width / bounds.width;
-        mouse.y = (event.clientY - bounds.top) * canvas.height / bounds.height;
+        updateMouseWorldCoords(event.clientX, event.clientY);
       });
       window.addEventListener('pointerup', (event) => {
         if (event.button === 0) finishCharge();
@@ -1312,16 +1404,25 @@
       function updatePlayer(deltaSeconds, now) {
         const player = players.get(myId);
         if (!player) return;
-        if (isPetrified(player, now)) return;
+        const { width, height } = getWorldDimensions();
+        if (isPetrified(player, now)) {
+          camera.x = player.x;
+          camera.y = player.y;
+          return;
+        }
         player.angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
         const horizontal = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft'));
         const vertical = Number(keys.has('KeyS') || keys.has('ArrowDown')) - Number(keys.has('KeyW') || keys.has('ArrowUp'));
         const length = Math.hypot(horizontal, vertical) || 1;
-        player.x = Math.max(PLAYER_SIZE / 2, Math.min(canvas.width - PLAYER_SIZE / 2, player.x + horizontal / length * MOVE_SPEED * deltaSeconds));
-        player.y = Math.max(PLAYER_SIZE / 2, Math.min(canvas.height - PLAYER_SIZE / 2, player.y + vertical / length * MOVE_SPEED * deltaSeconds));
+        player.x = Math.max(PLAYER_SIZE / 2, Math.min(width - PLAYER_SIZE / 2, player.x + horizontal / length * MOVE_SPEED * deltaSeconds));
+        player.y = Math.max(PLAYER_SIZE / 2, Math.min(height - PLAYER_SIZE / 2, player.y + vertical / length * MOVE_SPEED * deltaSeconds));
+        resolveObstacleCollisions(player, PLAYER_HIT_RADIUS);
+        player.x = Math.max(PLAYER_SIZE / 2, Math.min(width - PLAYER_SIZE / 2, player.x));
+        player.y = Math.max(PLAYER_SIZE / 2, Math.min(height - PLAYER_SIZE / 2, player.y));
+        camera.x = player.x;
+        camera.y = player.y;
         player.angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
       }
-
       function updateLocalChargeState(now) {
         const player = players.get(myId);
         if (!player) return;
@@ -1449,37 +1550,22 @@
         }
 
         const trackingEndsAt = boss.snipeTrackDuration;
-        const chargeEndsAt = trackingEndsAt + boss.snipeChargeDuration;
         if (elapsed < trackingEndsAt) {
+          const distToPlayer = Math.hypot(attack.lockedPoint.x - eye.x, attack.lockedPoint.y - eye.y);
+          const guideLen = getClippedBeamLength(eye.x, eye.y, attack.lockedAngle, distToPlayer);
+          const endX = eye.x + Math.cos(attack.lockedAngle) * guideLen;
+          const endY = eye.y + Math.sin(attack.lockedAngle) * guideLen;
           ctx.save();
           ctx.beginPath();
           ctx.moveTo(eye.x, eye.y);
-          ctx.lineTo(attack.lockedPoint.x, attack.lockedPoint.y);
+          ctx.lineTo(endX, endY);
           ctx.strokeStyle = 'rgba(255, 183, 3, 0.85)';
           ctx.lineWidth = 2;
           ctx.stroke();
           ctx.restore();
-        } else if (elapsed < chargeEndsAt) {
-          const progress = (elapsed - trackingEndsAt) / boss.snipeChargeDuration;
-          const endX = boss.x + Math.cos(attack.lockedAngle) * boss.snipeMaxLength;
-          const endY = boss.y + Math.sin(attack.lockedAngle) * boss.snipeMaxLength;
-          ctx.save();
-          ctx.setLineDash([8, 6]);
-          ctx.beginPath();
-          ctx.moveTo(eye.x, eye.y);
-          ctx.lineTo(endX, endY);
-          ctx.strokeStyle = `rgba(255, 120, 40, ${0.45 + progress * 0.5})`;
-          ctx.lineWidth = 2 + progress * 4;
-          ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.beginPath();
-          ctx.arc(attack.lockedPoint.x, attack.lockedPoint.y, 14 * (1.2 - progress * 0.5), 0, Math.PI * 2);
-          ctx.strokeStyle = '#ffb703';
-          ctx.lineWidth = 2;
-          ctx.stroke();
-          ctx.restore();
         } else {
-          drawBossLaser(eye.x, eye.y, attack.lockedAngle, getBossLaserLength(boss.snipeMaxLength), '#ff6b00', boss.snipeBeamWidth, 'rgba(255, 140, 0, 0.4)');
+          const beamLen = getClippedBeamLength(eye.x, eye.y, attack.lockedAngle, getBossLaserLength(boss.snipeMaxLength));
+          drawBossLaser(eye.x, eye.y, attack.lockedAngle, beamLen, '#ff6b00', boss.snipeBeamWidth, 'rgba(255, 140, 0, 0.4)');
         }
       }
 
@@ -1508,7 +1594,6 @@
         ctx.fill();
         ctx.restore();
       }
-
       function drawBoss(now) {
         ctx.save();
         ctx.beginPath();
@@ -1533,6 +1618,8 @@
       }
 
       function updateProjectiles(deltaSeconds, now) {
+        const { width, height } = getWorldDimensions();
+        const obstacles = getSceneObstacles();
         for (const [id, projectile] of projectiles) {
           if (projectile.spiral) {
             projectile.age += deltaSeconds;
@@ -1544,6 +1631,10 @@
           } else {
             projectile.x += projectile.vx * deltaSeconds;
             projectile.y += projectile.vy * deltaSeconds;
+          }
+          if (obstacles.some((obs) => Math.hypot(projectile.x - obs.x, projectile.y - obs.y) <= obs.radius + projectile.radius)) {
+            projectiles.delete(id);
+            continue;
           }
           if (!hostConn && Math.hypot(projectile.x - boss.x, projectile.y - boss.y) <= boss.radius + projectile.radius) {
             const hitId = `${projectile.id}:${++bossHitCount}`;
@@ -1560,9 +1651,9 @@
           }
           projectile.life -= deltaSeconds;
           if (projectile.life <= 0 || projectile.x < -PROJECTILE_RADIUS
-            || projectile.x > canvas.width + PROJECTILE_RADIUS
+            || projectile.x > width + PROJECTILE_RADIUS
             || projectile.y < -PROJECTILE_RADIUS
-            || projectile.y > canvas.height + PROJECTILE_RADIUS) projectiles.delete(id);
+            || projectile.y > height + PROJECTILE_RADIUS) projectiles.delete(id);
         }
         for (const [id, hit] of floatingDamage) {
           if (now - hit.startTime >= hit.duration) floatingDamage.delete(id);
@@ -1621,47 +1712,50 @@
       function draw(now) {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         const gorgona = activeSceneId === 'gorgona';
-        ctx.fillStyle = gorgona ? '#211722' : '#181b24';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.strokeStyle = gorgona ? '#3d2937' : '#252a36';
+        const { width, height } = getWorldDimensions();
+
+        ctx.save();
+        if (gorgona) {
+          ctx.translate(canvas.width / 2 - camera.x, canvas.height / 2 - camera.y);
+        }
+
+        ctx.fillStyle = gorgona ? '#1e1e24' : '#181b24';
+        ctx.fillRect(0, 0, width, height);
+        ctx.strokeStyle = gorgona ? 'rgba(255, 255, 255, 0.05)' : '#252a36';
         ctx.lineWidth = 1;
-        for (let x = 30; x < canvas.width; x += 60) {
+        const gridStep = gorgona ? 80 : 60;
+        for (let x = gridStep; x < width; x += gridStep) {
           ctx.beginPath();
           ctx.moveTo(x, 0);
-          ctx.lineTo(x, canvas.height);
+          ctx.lineTo(x, height);
           ctx.stroke();
         }
-        for (let y = 30; y < canvas.height; y += 60) {
+        for (let y = gridStep; y < height; y += gridStep) {
           ctx.beginPath();
           ctx.moveTo(0, y);
-          ctx.lineTo(canvas.width, y);
+          ctx.lineTo(width, y);
           ctx.stroke();
         }
         if (gorgona) {
-          ctx.save();
-          ctx.strokeStyle = '#5b3b4d';
+          ctx.strokeStyle = '#5c6370';
           ctx.lineWidth = 3;
-          for (let radius = 110; radius <= 350; radius += 80) {
+          ctx.strokeRect(0, 0, width, height);
+        }
+
+        drawBoss(now);
+
+        if (gorgona) {
+          for (const obs of getSceneObstacles()) {
             ctx.beginPath();
-            ctx.arc(canvas.width / 2, canvas.height / 2, radius, 0, Math.PI * 2);
+            ctx.arc(obs.x, obs.y, obs.radius, 0, Math.PI * 2);
+            ctx.fillStyle = '#3a3f4b';
+            ctx.fill();
+            ctx.strokeStyle = '#7f8694';
+            ctx.lineWidth = 3;
             ctx.stroke();
           }
-          ctx.fillStyle = '#493343';
-          for (const [x, y] of [
-            [90, 90], [canvas.width - 90, 90],
-            [90, canvas.height - 90], [canvas.width - 90, canvas.height - 90]
-          ]) {
-            ctx.fillRect(x - 10, y - 28, 20, 56);
-            ctx.fillRect(x - 16, y - 30, 32, 6);
-          }
-          ctx.restore();
-          ctx.fillStyle = '#fda4af';
-          ctx.textAlign = 'left';
-          ctx.textBaseline = 'top';
-          ctx.font = '600 16px system-ui, sans-serif';
-          ctx.fillText('BOSSES / GORGONA', 18, 14);
         }
-        drawBoss(now);
+
         for (const player of players.values()) {
           const chargeRatio = player.id === myId
             ? currentChargeRatio(now)
@@ -1676,6 +1770,16 @@
         }
         for (const player of players.values()) drawPlayer(player, now);
         drawFloatingDamage(now);
+        ctx.restore();
+
+        if (gorgona) {
+          const petrifyLeft = Math.max(0, (boss.petrifyCooldown - (now - boss.lastPetrifyTime)) / 1000).toFixed(1);
+          ctx.fillStyle = '#fda4af';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'top';
+          ctx.font = '600 15px system-ui, sans-serif';
+          ctx.fillText(`BOSSES / GORGONA  •  Petrify CD: ${petrifyLeft}s`, 18, 14);
+        }
       }
 
       function frame(now) {
