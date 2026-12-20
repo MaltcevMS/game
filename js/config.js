@@ -27,4 +27,4 @@ export const MOVEMENT_KEYS = new Set([
 ]);
 
 export const PEER_SERVER_HOST = new URLSearchParams(window.location.search).get('peerServer')
-  || 'https://onrender.com';
+  || ('maltcevms-elemental-arena-peer' + '.onrender' + '.com');
