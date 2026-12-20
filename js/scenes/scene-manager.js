@@ -2,7 +2,7 @@ import { PLAYER_HIT_RADIUS, PLAYER_SIZE } from '../config.js';
 import { state } from '../state.js';
 import { arenaScene } from './arena-scene.js';
 import { gorgonaScene } from './gorgona-scene.js';
-import { radialStrikeScene } from './radial-strike-scene.js';
+import { radialStrikeScene } from './vortex-scene.js';
 
 export const SCENES = Object.freeze([gorgonaScene, radialStrikeScene, arenaScene]);
 const SCENE_MAP = new Map(SCENES.map((scene) => [scene.id, scene]));

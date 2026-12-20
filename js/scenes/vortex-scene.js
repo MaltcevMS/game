@@ -4,7 +4,7 @@ import {
   createRadialStrikeBoss, resetRadialStrikeBoss,
   updateRadialStrikeBoss, drawRadialStrikeBoss,
   onRadialStrikeProjectileHit, serializeRadialStrikeBoss, syncRadialStrikeBoss
-} from '../bosses/radial-strike.js';
+} from '../bosses/vortex.js';
 
 const ARENA_SIZE = 1200;
 const ARENA_RADIUS = Math.hypot(ARENA_SIZE / 2, ARENA_SIZE / 2);
