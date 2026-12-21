@@ -100,6 +100,9 @@ body.feature-explorer-collapsed { grid-template-columns: 0 minmax(0, 1fr); }
   justify-content: center;
   width: 100%;
 }
+.menu-stack { flex-direction: column; gap: 12px; }
+.menu-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; width: 100%; }
+.menu-divider { color: #475569; }
 .menu-close {
   display: block;
   margin: 16px auto 0;

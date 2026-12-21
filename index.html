@@ -37,23 +37,27 @@
     </div>
   </div>
 
-  <div id="gameMenu" class="menu-overlay" role="presentation">
-    <section class="menu-dialog" role="dialog" aria-modal="true" aria-labelledby="menuTitle">
-      <h1 id="menuTitle" class="menu-heading">Elemental Arena</h1>
-      <div class="panel">
+<div id="gameMenu" class="menu-overlay" role="presentation">
+  <section class="menu-dialog" role="dialog" aria-modal="true" aria-labelledby="menuTitle">
+    <h1 id="menuTitle" class="menu-heading">Elemental Arena</h1>
+    <div class="panel menu-stack">
+      <div class="menu-row">
         <button id="hostBtn">Host Game</button>
         <span id="roomCodeDisplay" class="code-badge" hidden></span>
         <button id="copyBtn" class="secondary" hidden>Copy</button>
-        <span aria-hidden="true" style="color:#475569;">|</span>
+        <span aria-hidden="true" class="menu-divider">|</span>
         <input id="joinInput" type="text" placeholder="Enter Room Code" aria-label="Room code" />
         <button id="joinBtn">Join</button>
-        <input id="turnUserInput" type="text" placeholder="TURN username (optional)" autocomplete="off" />
-        <input id="turnPassInput" type="password" placeholder="TURN password (optional)" autocomplete="off" />
-        <span id="status" role="status">Offline (Solo Sandbox)</span>
       </div>
-      <button id="closeMenuBtn" class="menu-close">Close Menu</button>
-    </section>
-  </div>
+      <div class="menu-row">
+        <input id="turnUserInput" type="text" placeholder="TURN user (optional)" aria-label="TURN username" autocomplete="off" />
+        <input id="turnPassInput" type="password" placeholder="TURN pass (optional)" aria-label="TURN password" autocomplete="off" />
+      </div>
+      <span id="status" role="status">Offline (Solo Sandbox)</span>
+    </div>
+    <button id="closeMenuBtn" class="menu-close">Close Menu</button>
+  </section>
+</div>
 
   <script type="module" src="js/main.js"></script>
 </body>
