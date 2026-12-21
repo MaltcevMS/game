@@ -176,6 +176,8 @@ function frame(now) {
     if (player && state.hostConn) {
       send(state.hostConn, {
         type: 'state',
+        name: state.playerName,
+        color: state.playerColor,
         x: player.x,
         y: player.y,
         angle: player.angle,

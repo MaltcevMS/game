@@ -215,3 +215,16 @@ canvas {
   cursor: crosshair;
   touch-action: none;
 }
+
+.color-picker { display: flex; align-items: center; gap: 6px; }
+.color-swatch {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+}
+.color-swatch[aria-checked="true"] {
+  border-color: #f8fafc;
+  transform: scale(1.12);
+}

@@ -1,9 +1,12 @@
+import { PLAYER_COLORS, DEFAULT_PLAYER_COLOR } from './config.js';
 import { state } from './state.js';
 import { SCENES } from './scenes/scene-manager.js';
 
 export const dom = {
   canvas: document.getElementById('gameCanvas'),
   arenaStage: document.getElementById('arenaStage'),
+  playerNameInput: document.getElementById('playerNameInput'),
+  playerColorPicker: document.getElementById('playerColorPicker'),
   hostBtn: document.getElementById('hostBtn'),
   joinBtn: document.getElementById('joinBtn'),
   joinInput: document.getElementById('joinInput'),
@@ -115,7 +118,46 @@ export function setElementSelectionLocked(locked) {
   for (const button of Object.values(dom.elementButtons)) button.disabled = locked;
 }
 
+function initPlayerProfileUi() {
+  if (!PLAYER_COLORS.includes(state.playerColor)) state.playerColor = DEFAULT_PLAYER_COLOR;
+  if (dom.playerNameInput) {
+    dom.playerNameInput.value = state.playerName;
+    dom.playerNameInput.addEventListener('input', () => {
+      state.playerName = dom.playerNameInput.value.trim().slice(0, 16);
+      localStorage.setItem('ea_player_name', state.playerName);
+      const local = state.players.get(state.myId);
+      if (local) local.name = state.playerName;
+    });
+  }
+  if (dom.playerColorPicker) {
+    const updateSwatches = () => {
+      for (const btn of dom.playerColorPicker.children) {
+        btn.setAttribute('aria-checked', String(btn.dataset.color === state.playerColor));
+      }
+    };
+    dom.playerColorPicker.replaceChildren(...PLAYER_COLORS.map((color) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'color-swatch';
+      btn.dataset.color = color;
+      btn.style.background = color;
+      btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-label', `Color ${color}`);
+      btn.addEventListener('click', () => {
+        state.playerColor = color;
+        localStorage.setItem('ea_player_color', color);
+        const local = state.players.get(state.myId);
+        if (local) local.color = color;
+        updateSwatches();
+      });
+      return btn;
+    }));
+    updateSwatches();
+  }
+}
+
 export function initUiEvents(onHost, onJoin) {
+  initPlayerProfileUi();
   dom.hostBtn.addEventListener('click', onHost);
   dom.joinBtn.addEventListener('click', onJoin);
   dom.menuBtn.addEventListener('click', () => setMenuOpen(!state.menuOpen));

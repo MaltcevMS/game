@@ -32,5 +32,17 @@ export const MOVEMENT_KEYS = new Set([
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'
 ]);
 
+export const PLAYER_COLORS = [
+  '#22c55e', // Emerald
+  '#38bdf8', // Sky
+  '#f97316', // Orange
+  '#a855f7', // Purple
+  '#eab308', // Yellow
+  '#ec4899', // Pink
+  '#14b8a6', // Teal
+  '#f43f5e'  // Rose
+];
+export const DEFAULT_PLAYER_COLOR = PLAYER_COLORS[0];
+
 export const PEER_SERVER_HOST = new URLSearchParams(window.location.search).get('peerServer')
   || 'maltcevms-elemental-arena-peer.onrender.com';

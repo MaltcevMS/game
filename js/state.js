@@ -1,9 +1,11 @@
-import { CANVAS_WIDTH, CANVAS_HEIGHT, ELEMENT_COLORS, ELEMENT_ORDER } from './config.js';
+import { CANVAS_WIDTH, CANVAS_HEIGHT, ELEMENT_COLORS, ELEMENT_ORDER, DEFAULT_PLAYER_COLOR } from './config.js';
 
 export const state = {
   myId: 'local',
   activeSceneId: 'arena',
   selectedElement: 'fire',
+  playerName: localStorage.getItem('ea_player_name') || '',
+  playerColor: localStorage.getItem('ea_player_color') || DEFAULT_PLAYER_COLOR,
   menuOpen: true,
   chargeStartedAt: null,
   isBeaming: false,

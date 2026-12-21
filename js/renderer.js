@@ -1,20 +1,51 @@
 import {
   PLAYER_SIZE, PROJECTILE_RADIUS, MAX_CHARGE_RADIUS,
   BEAM_WAVE_AMPLITUDE, BEAM_WAVE_WAVELENGTH, BEAM_WAVE_SPEED,
-  ELEMENT_COLORS
+  ELEMENT_COLORS, DEFAULT_PLAYER_COLOR
 } from './config.js';
 import { state, isPetrified, currentChargeRatio, getPlayerElements } from './state.js';
 import { getActiveScene } from './scenes/scene-manager.js';
 import { computeBeams } from './physics.js';
 
+function isMouseOverPlayer(player) {
+  const half = PLAYER_SIZE / 2 + 6;
+  return Math.abs(state.mouse.x - player.x) <= half && Math.abs(state.mouse.y - player.y) <= half;
+}
+
+function drawHoverNameplate(ctx, player) {
+  const label = (player.name || '').trim() || (player.id === state.myId ? 'You' : player.id.slice(0, 12));
+  ctx.save();
+  ctx.font = '600 13px system-ui, sans-serif';
+  const paddingX = 10;
+  const boxWidth = ctx.measureText(label).width + paddingX * 2;
+  const boxHeight = 24;
+  const boxX = player.x - boxWidth / 2;
+  const boxY = player.y + PLAYER_SIZE / 2 + 10;
+
+  ctx.fillStyle = 'rgba(15, 17, 23, 0.88)';
+  ctx.strokeStyle = player.color || DEFAULT_PLAYER_COLOR;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(boxX, boxY, boxWidth, boxHeight, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, player.x, boxY + boxHeight / 2);
+  ctx.restore();
+}
+
 function drawPlayer(ctx, player, now) {
   const petrified = isPetrified(player, now);
   const hit = player.hitUntil > now;
+  const baseColor = player.color || DEFAULT_PLAYER_COLOR;
 
   ctx.save();
   ctx.translate(player.x, player.y);
   ctx.rotate(player.angle);
-  ctx.fillStyle = petrified ? '#6c757d' : hit ? '#ff4d6d' : player.id === state.myId ? '#22c55e' : '#f97316';
+  ctx.fillStyle = petrified ? '#6c757d' : hit ? '#ff4d6d' : baseColor;
   ctx.fillRect(-PLAYER_SIZE / 2, -PLAYER_SIZE / 2, PLAYER_SIZE, PLAYER_SIZE);
   ctx.restore();
 
@@ -34,16 +65,13 @@ function drawPlayer(ctx, player, now) {
     ctx.fillText('HIT!', player.x, player.y - PLAYER_SIZE / 2 - 8);
   }
 
-  ctx.fillStyle = '#e2e8f0';
+  ctx.fillStyle = '#0f1117';
   ctx.textAlign = 'center';
   ctx.font = '700 22px system-ui, sans-serif';
   ctx.textBaseline = 'middle';
   ctx.fillText(String(player.hp), player.x, player.y);
-  if (player.id !== state.myId) {
-    ctx.font = '12px system-ui, sans-serif';
-    ctx.textBaseline = 'alphabetic';
-    ctx.fillText(player.id.slice(0, 12), player.x, player.y + PLAYER_SIZE / 2 + 16);
-  }
+
+  if (isMouseOverPlayer(player)) drawHoverNameplate(ctx, player);
 }
 
 function drawChargeArea(ctx, player, chargeRatio) {
@@ -123,7 +151,7 @@ function drawBeams(ctx, now) {
       ctx.stroke();
     });
 
-    if (seg.hitBoss) {
+    if (seg.hitBoss || seg.hitTarget) {
       ctx.globalAlpha = 0.85;
       ctx.fillStyle = seg.elements.length > 1 ? '#f8fafc' : ELEMENT_COLORS[seg.elements[0]];
       ctx.beginPath();

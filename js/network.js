@@ -1,5 +1,6 @@
 import {
   PEER_SERVER_HOST, ELEMENT_COLORS, ELEMENT_ORDER,
+  PLAYER_COLORS, DEFAULT_PLAYER_COLOR,
   PLAYER_SIZE, PLAYER_HIT_RADIUS, PROJECTILE_RADIUS
 } from './config.js';
 import { state, isPetrified, getPlayerElements, clearPlayerCharge } from './state.js';
@@ -62,6 +63,8 @@ export function getWorldState() {
     sceneId: state.activeSceneId,
     players: Array.from(state.players.values(), (p) => ({
       id: p.id,
+      name: p.name,
+      color: p.color,
       x: p.x,
       y: p.y,
       angle: p.angle,
@@ -106,6 +109,7 @@ function createPeer(id) {
   };
   return id ? new Peer(id, options) : new Peer(options);
 }
+
 function reconnectPeerSignaling() {
   if (!peer || peer.destroyed || !peer.disconnected || peerReconnectTimer !== null) return;
   peerReconnectTimer = setTimeout(() => {
@@ -152,6 +156,8 @@ function disposePeer() {
 function acceptPlayerState(playerId, message) {
   const player = state.players.get(playerId);
   if (!player || !Number.isFinite(message.x) || !Number.isFinite(message.y) || !Number.isFinite(message.angle)) return;
+  if (typeof message.name === 'string') player.name = message.name.trim().slice(0, 16);
+  if (PLAYER_COLORS.includes(message.color)) player.color = message.color;
   if (player.petrifiedUntil > performance.now()) {
     player.isBeaming = false;
     return;
@@ -240,6 +246,8 @@ export function startHosting() {
     state.players.clear();
     state.myId = id;
     localPlayer.id = id;
+    localPlayer.name = state.playerName;
+    localPlayer.color = state.playerColor;
     state.players.set(state.myId, localPlayer);
     state.hasAuthoritativePlayerState = true;
     renderSceneExplorer();
@@ -334,6 +342,8 @@ export function startJoining() {
       const localPlayer = state.players.get('local');
       state.players.clear();
       localPlayer.id = state.myId;
+      localPlayer.name = state.playerName;
+      localPlayer.color = state.playerColor;
       state.players.set(state.myId, localPlayer);
       send(state.hostConn, { type: 'ready' });
       setStatus('Joined room');
@@ -386,6 +396,8 @@ export function startJoining() {
 
         state.players.set(remote.id, {
           id: remote.id,
+          name: typeof remote.name === 'string' ? remote.name.trim().slice(0, 16) : '',
+          color: PLAYER_COLORS.includes(remote.color) ? remote.color : DEFAULT_PLAYER_COLOR,
           x: remote.x,
           y: remote.y,
           angle: remote.angle,

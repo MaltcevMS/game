@@ -2,7 +2,7 @@ import {
   PLAYER_SIZE, PLAYER_HIT_RADIUS, MOVE_SPEED,
   PROJECTILE_RADIUS, MAX_CHARGE_RADIUS, PROJECTILE_SPEED, PROJECTILE_LIFETIME,
   BEAM_RADIUS, BEAM_TICK_MS,
-  ELEMENT_COLORS, ELEMENT_ORDER
+  ELEMENT_COLORS, ELEMENT_ORDER, DEFAULT_PLAYER_COLOR
 } from './config.js';
 import { state, isPetrified, currentChargeRatio, getPlayerElements } from './state.js';
 import { getActiveScene, resolveSceneObstacleCollisions } from './scenes/scene-manager.js';
@@ -14,6 +14,8 @@ export function createPlayer(id) {
   const distance = bossRadius + PLAYER_HIT_RADIUS + 20 + Math.random() * 60;
   const player = {
     id,
+    name: id === state.myId ? state.playerName : '',
+    color: id === state.myId ? state.playerColor : DEFAULT_PLAYER_COLOR,
     x: scene.width / 2 + Math.cos(angle) * distance,
     y: scene.height / 2 + Math.sin(angle) * distance,
     angle: 0,
@@ -123,7 +125,6 @@ function rayCircleDistance(ox, oy, dx, dy, cx, cy, radius) {
   if (t2 >= 0) return 0;
   return null;
 }
-
 function rayBoundsDistance(ox, oy, dx, dy, width, height) {
   let minT = Math.hypot(width, height) * 2;
   if (dx > 1e-6) minT = Math.min(minT, (width - ox) / dx);
