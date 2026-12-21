@@ -136,12 +136,23 @@ function rayBoundsDistance(ox, oy, dx, dy, width, height) {
 function traceBeamRay(ox, oy, dx, dy, scene) {
   let bestDist = rayBoundsDistance(ox, oy, dx, dy, scene.width, scene.height);
   let hitBoss = false;
+  let hitTarget = null;
 
   for (const obs of scene.obstacles) {
     const dist = rayCircleDistance(ox, oy, dx, dy, obs.x, obs.y, obs.radius + BEAM_RADIUS);
     if (dist !== null && dist < bestDist) {
       bestDist = dist;
       hitBoss = false;
+      hitTarget = null;
+    }
+  }
+
+  for (const target of scene.targets || []) {
+    const dist = rayCircleDistance(ox, oy, dx, dy, target.x, target.y, target.radius + BEAM_RADIUS);
+    if (dist !== null && dist < bestDist) {
+      bestDist = dist;
+      hitBoss = false;
+      hitTarget = target;
     }
   }
 
@@ -150,6 +161,7 @@ function traceBeamRay(ox, oy, dx, dy, scene) {
     if (dist !== null && dist < bestDist) {
       bestDist = dist;
       hitBoss = true;
+      hitTarget = null;
     }
   }
 
@@ -157,9 +169,11 @@ function traceBeamRay(ox, oy, dx, dy, scene) {
     endX: ox + dx * bestDist,
     endY: oy + dy * bestDist,
     distance: bestDist,
-    hitBoss
+    hitBoss,
+    hitTarget
   };
 }
+
 function intersectSegments(ax, ay, bx, by, cx, cy, dx, dy) {
   const rX = bx - ax;
   const rY = by - ay;
@@ -210,6 +224,7 @@ export function computeBeams(now = performance.now()) {
       dy,
       elements: [element],
       hitBoss: trace.hitBoss,
+      hitTarget: trace.hitTarget,
       merged: false
     });
   }
@@ -243,11 +258,13 @@ export function computeBeams(now = performance.now()) {
       a.endX = x;
       a.endY = y;
       a.hitBoss = false;
+      a.hitTarget = null;
       a.merged = true;
 
       b.endX = x;
       b.endY = y;
       b.hitBoss = false;
+      b.hitTarget = null;
       b.merged = true;
 
       const combinedElements = [...a.elements, ...b.elements];
@@ -269,6 +286,7 @@ export function computeBeams(now = performance.now()) {
           dy: ndy,
           elements: combinedElements,
           hitBoss: trace.hitBoss,
+          hitTarget: trace.hitTarget,
           merged: false
         });
       }
@@ -284,18 +302,20 @@ export function updateBeams(now) {
   if (now - state.lastBeamTickAt < BEAM_TICK_MS) return;
 
   const { segments } = computeBeams(now);
-  const bossSegments = segments.filter((seg) => seg.hitBoss);
-  if (!bossSegments.length) return;
+  const hittingSegments = segments.filter((seg) => seg.hitBoss || seg.hitTarget);
+  if (!hittingSegments.length) return;
 
   state.lastBeamTickAt = now;
   const scene = getActiveScene();
 
-  for (const seg of bossSegments) {
+  for (const seg of hittingSegments) {
     seg.elements.forEach((element, idx) => {
       const offset = (idx - (seg.elements.length - 1) / 2) * 14;
       const hitX = seg.endX - seg.dy * offset;
       const hitY = seg.endY + seg.dx * offset;
-      const blocked = scene.onProjectileHitBoss?.({ element, x: hitX, y: hitY }, now);
+      const blocked = seg.hitBoss
+        ? scene.onProjectileHitBoss?.({ element, x: hitX, y: hitY }, now)
+        : scene.onProjectileHitTarget?.(seg.hitTarget, { element, x: hitX, y: hitY }, now);
       if (!blocked) {
         const hitId = `beam:${++state.bossHitCount}:${idx}`;
         state.floatingDamage.set(hitId, {
@@ -310,6 +330,7 @@ export function updateBeams(now) {
     });
   }
 }
+
 export function spawnProjectile(player, element, angle, chargeRatio, volleyIndex = 0, volleySize = 1) {
   if (!player || !Object.hasOwn(ELEMENT_COLORS, element)
     || !Number.isFinite(angle) || !Number.isFinite(chargeRatio)) return false;
@@ -373,6 +394,24 @@ export function updateProjectiles(deltaSeconds, now) {
     }
 
     if (scene.obstacles.some((obs) => Math.hypot(proj.x - obs.x, proj.y - obs.y) <= obs.radius + proj.radius)) {
+      state.projectiles.delete(id);
+      continue;
+    }
+
+    const hitTarget = !state.hostConn && (scene.targets || []).find(
+      (t) => Math.hypot(proj.x - t.x, proj.y - t.y) <= t.radius + proj.radius
+    );
+    if (hitTarget) {
+      scene.onProjectileHitTarget?.(hitTarget, proj, now);
+      const hitId = `${proj.id}:${++state.bossHitCount}`;
+      state.floatingDamage.set(hitId, {
+        id: hitId,
+        element: proj.element,
+        x: proj.x,
+        y: proj.y,
+        startTime: now,
+        duration: 900
+      });
       state.projectiles.delete(id);
       continue;
     }
