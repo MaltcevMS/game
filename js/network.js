@@ -22,7 +22,6 @@ function hasTurnCredentials() {
 
 function getIceServers() {
   const servers = [
-    { urls: 'stun:https://google.com' },
     { urls: 'stun:stun.relay.metered.ca:80' }
   ];
   const username = dom.turnUserInput?.value.trim();
