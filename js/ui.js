@@ -7,6 +7,8 @@ export const dom = {
   hostBtn: document.getElementById('hostBtn'),
   joinBtn: document.getElementById('joinBtn'),
   joinInput: document.getElementById('joinInput'),
+  turnUserInput: document.getElementById('turnUserInput'),
+  turnPassInput: document.getElementById('turnPassInput'),
   roomCodeDisplay: document.getElementById('roomCodeDisplay'),
   copyBtn: document.getElementById('copyBtn'),
   statusEl: document.getElementById('status'),
@@ -36,6 +38,8 @@ export function setNetworkUiLocked(locked) {
   dom.hostBtn.disabled = locked;
   dom.joinBtn.disabled = locked;
   dom.joinInput.disabled = locked;
+  if (dom.turnUserInput) dom.turnUserInput.disabled = locked;
+  if (dom.turnPassInput) dom.turnPassInput.disabled = locked;
 }
 
 export function setStatus(message) {
@@ -118,6 +122,17 @@ export function initUiEvents(onHost, onJoin) {
   dom.closeMenuBtn.addEventListener('click', () => setMenuOpen(false));
   dom.sceneSearch.addEventListener('input', renderSceneExplorer);
 
+  if (dom.turnUserInput && dom.turnPassInput) {
+    dom.turnUserInput.value = localStorage.getItem('ea_turn_user') || '';
+    dom.turnPassInput.value = localStorage.getItem('ea_turn_pass') || '';
+    dom.turnUserInput.addEventListener('input', () => {
+      localStorage.setItem('ea_turn_user', dom.turnUserInput.value.trim());
+    });
+    dom.turnPassInput.addEventListener('input', () => {
+      localStorage.setItem('ea_turn_pass', dom.turnPassInput.value.trim());
+    });
+  }
+
   for (const [folderBtn, listEl] of [
     [dom.bossesFolder, dom.bossesScenes],
     [dom.roomsFolder, dom.roomsScenes]
@@ -151,4 +166,3 @@ export function initUiEvents(onHost, onJoin) {
     }
   });
 }
-

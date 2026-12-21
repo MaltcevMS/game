@@ -15,6 +15,28 @@ let peer = null;
 let hostInitialized = false;
 let peerReconnectTimer = null;
 
+function hasTurnCredentials() {
+  return Boolean(dom.turnUserInput?.value.trim() && dom.turnPassInput?.value.trim());
+}
+
+function getIceServers() {
+  const servers = [
+    { urls: 'stun:https://google.com' },
+    { urls: 'stun:stun.relay.metered.ca:80' }
+  ];
+  const username = dom.turnUserInput?.value.trim();
+  const credential = dom.turnPassInput?.value.trim();
+  if (username && credential) {
+    servers.push(
+      { urls: 'turn:global.relay.metered.ca:80', username, credential },
+      { urls: 'turn:global.relay.metered.ca:80?transport=tcp', username, credential },
+      { urls: 'turn:global.relay.metered.ca:443', username, credential },
+      { urls: 'turns:global.relay.metered.ca:443?transport=tcp', username, credential }
+    );
+  }
+  return servers;
+}
+
 export function send(connection, message) {
   if (connection && connection.open) connection.send(message);
 }
@@ -75,10 +97,15 @@ function generateShortId() {
 }
 
 function createPeer(id) {
-  const options = { host: PEER_SERVER_HOST, port: 443, path: '/', secure: true };
+  const options = {
+    host: PEER_SERVER_HOST,
+    port: 443,
+    path: '/',
+    secure: true,
+    config: { iceServers: getIceServers() }
+  };
   return id ? new Peer(id, options) : new Peer(options);
 }
-
 function reconnectPeerSignaling() {
   if (!peer || peer.destroyed || !peer.disconnected || peerReconnectTimer !== null) return;
   peerReconnectTimer = setTimeout(() => {
@@ -219,7 +246,9 @@ export function startHosting() {
     dom.roomCodeDisplay.textContent = id;
     dom.roomCodeDisplay.hidden = false;
     dom.copyBtn.hidden = false;
-    setStatus('Hosting (1 player)');
+    setStatus(hasTurnCredentials()
+      ? 'Hosting (1 player • TURN relay enabled)'
+      : 'Hosting (1 player • P2P only; enter TURN creds if a friend cannot join)');
     setMenuOpen(false);
     dom.canvas.focus();
   });
@@ -238,7 +267,6 @@ export function startHosting() {
     }
   });
 }
-
 function syncBossHits(hits, now) {
   if (!Array.isArray(hits)) return;
   const activeIds = new Set();
@@ -288,7 +316,20 @@ export function startJoining() {
     const connection = peer.connect(roomId, { reliable: true });
     state.hostConn = connection;
 
+    const connectTimeout = setTimeout(() => {
+      if (!connection.open) {
+        const missingTurn = !hasTurnCredentials();
+        setStatus(missingTurn
+          ? 'Direct P2P failed (NAT blocked). Enter TURN username & password and click Join again.'
+          : 'Connection timed out. Verify TURN credentials and room code, then try again.');
+        setNetworkUiLocked(false);
+        disposePeer();
+        if (missingTurn && dom.turnUserInput) dom.turnUserInput.focus();
+      }
+    }, 8000);
+
     connection.on('open', () => {
+      clearTimeout(connectTimeout);
       state.myId = peer.id;
       const localPlayer = state.players.get('local');
       state.players.clear();
@@ -380,6 +421,7 @@ export function startJoining() {
     });
 
     connection.on('close', () => {
+      clearTimeout(connectTimeout);
       if (state.hostConn !== connection) return;
       state.hostConn = null;
       setStatus('Disconnected from host.');
@@ -387,6 +429,7 @@ export function startJoining() {
     });
 
     connection.on('error', (error) => {
+      clearTimeout(connectTimeout);
       if (state.hostConn !== connection) return;
       setStatus(error.type === 'peer-unavailable'
         ? 'Room host is unavailable. Ask them to host again and share the current code.'
