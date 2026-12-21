@@ -11,6 +11,12 @@ export const PROJECTILE_SPEED = 520;
 export const PROJECTILE_LIFETIME = 2.5;
 export const MAX_CHARGE_MS = 400;
 
+export const BEAM_RADIUS = 6;
+export const BEAM_TICK_MS = 250;
+export const BEAM_WAVE_AMPLITUDE = 7;
+export const BEAM_WAVE_WAVELENGTH = 48;
+export const BEAM_WAVE_SPEED = 14;
+
 export const NETWORK_UPDATE_MS = 50;
 export const WORLD_UPDATE_MS = 100;
 

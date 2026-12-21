@@ -1,6 +1,7 @@
 import {
   PLAYER_SIZE, PLAYER_HIT_RADIUS, MOVE_SPEED,
   PROJECTILE_RADIUS, MAX_CHARGE_RADIUS, PROJECTILE_SPEED, PROJECTILE_LIFETIME,
+  BEAM_RADIUS, BEAM_TICK_MS,
   ELEMENT_COLORS, ELEMENT_ORDER
 } from './config.js';
 import { state, isPetrified, currentChargeRatio, getPlayerElements } from './state.js';
@@ -22,7 +23,9 @@ export function createPlayer(id) {
     chargeElement: 'fire',
     isCharging: false,
     chargeRatio: 0,
-    comboElements: []
+    comboElements: [],
+    isBeaming: false,
+    beamElement: 'fire'
   };
   resolveSceneObstacleCollisions(player, PLAYER_HIT_RADIUS);
   return player;
@@ -34,6 +37,8 @@ export function updatePlayer(deltaSeconds, now) {
   const scene = getActiveScene();
 
   if (isPetrified(player, now)) {
+    state.isBeaming = false;
+    player.isBeaming = false;
     state.camera.x = player.x;
     state.camera.y = player.y;
     return;
@@ -63,6 +68,8 @@ export function updateLocalChargeState(now) {
   player.chargeElement = state.selectedElement;
   player.isCharging = state.chargeStartedAt !== null;
   player.chargeRatio = currentChargeRatio(now);
+  player.beamElement = state.selectedElement;
+  player.isBeaming = state.isBeaming && !isPetrified(player, now);
 }
 
 export function updateElementCombinations() {
@@ -102,6 +109,207 @@ export function updateElementCombinations() {
   }
 }
 
+function rayCircleDistance(ox, oy, dx, dy, cx, cy, radius) {
+  const fx = ox - cx;
+  const fy = oy - cy;
+  const b = 2 * (fx * dx + fy * dy);
+  const c = fx * fx + fy * fy - radius * radius;
+  const disc = b * b - 4 * c;
+  if (disc < 0) return null;
+  const sqrtDisc = Math.sqrt(disc);
+  const t1 = (-b - sqrtDisc) / 2;
+  const t2 = (-b + sqrtDisc) / 2;
+  if (t1 >= 0) return t1;
+  if (t2 >= 0) return 0;
+  return null;
+}
+
+function rayBoundsDistance(ox, oy, dx, dy, width, height) {
+  let minT = Math.hypot(width, height) * 2;
+  if (dx > 1e-6) minT = Math.min(minT, (width - ox) / dx);
+  else if (dx < -1e-6) minT = Math.min(minT, -ox / dx);
+  if (dy > 1e-6) minT = Math.min(minT, (height - oy) / dy);
+  else if (dy < -1e-6) minT = Math.min(minT, -oy / dy);
+  return Math.max(0, minT);
+}
+
+function traceBeamRay(ox, oy, dx, dy, scene) {
+  let bestDist = rayBoundsDistance(ox, oy, dx, dy, scene.width, scene.height);
+  let hitBoss = false;
+
+  for (const obs of scene.obstacles) {
+    const dist = rayCircleDistance(ox, oy, dx, dy, obs.x, obs.y, obs.radius + BEAM_RADIUS);
+    if (dist !== null && dist < bestDist) {
+      bestDist = dist;
+      hitBoss = false;
+    }
+  }
+
+  if (scene.boss) {
+    const dist = rayCircleDistance(ox, oy, dx, dy, scene.boss.x, scene.boss.y, scene.boss.radius + BEAM_RADIUS);
+    if (dist !== null && dist < bestDist) {
+      bestDist = dist;
+      hitBoss = true;
+    }
+  }
+
+  return {
+    endX: ox + dx * bestDist,
+    endY: oy + dy * bestDist,
+    distance: bestDist,
+    hitBoss
+  };
+}
+function intersectSegments(ax, ay, bx, by, cx, cy, dx, dy) {
+  const rX = bx - ax;
+  const rY = by - ay;
+  const sX = dx - cx;
+  const sY = dy - cy;
+  const denom = rX * sY - rY * sX;
+  if (Math.abs(denom) < 1e-6) return null;
+
+  const qpX = cx - ax;
+  const qpY = cy - ay;
+  const t = (qpX * sY - qpY * sX) / denom;
+  const u = (qpX * rY - qpY * rX) / denom;
+
+  if (t > 0.001 && t <= 1 && u > 0.001 && u <= 1) {
+    return {
+      x: ax + t * rX,
+      y: ay + t * rY,
+      t,
+      u
+    };
+  }
+  return null;
+}
+
+export function computeBeams(now = performance.now()) {
+  const scene = getActiveScene();
+  const segments = [];
+  const junctions = [];
+
+  for (const player of state.players.values()) {
+    const active = player.id === state.myId ? state.isBeaming : player.isBeaming;
+    if (!active || isPetrified(player, now)) continue;
+    const element = player.id === state.myId ? state.selectedElement : player.beamElement;
+    if (!Object.hasOwn(ELEMENT_COLORS, element)) continue;
+
+    const dx = Math.cos(player.angle);
+    const dy = Math.sin(player.angle);
+    const startX = player.x + dx * (PLAYER_SIZE / 2);
+    const startY = player.y + dy * (PLAYER_SIZE / 2);
+    const trace = traceBeamRay(startX, startY, dx, dy, scene);
+
+    segments.push({
+      startX,
+      startY,
+      endX: trace.endX,
+      endY: trace.endY,
+      dx,
+      dy,
+      elements: [element],
+      hitBoss: trace.hitBoss,
+      merged: false
+    });
+  }
+
+  let mergedFound = true;
+  let guard = 0;
+  while (mergedFound && guard < 12) {
+    mergedFound = false;
+    guard++;
+    let closest = null;
+
+    for (let i = 0; i < segments.length; i++) {
+      for (let j = i + 1; j < segments.length; j++) {
+        const a = segments[i];
+        const b = segments[j];
+        if (a.merged || b.merged) continue;
+        const hit = intersectSegments(a.startX, a.startY, a.endX, a.endY, b.startX, b.startY, b.endX, b.endY);
+        if (!hit) continue;
+        const score = Math.min(hit.t, hit.u);
+        if (!closest || score < closest.score) {
+          closest = { i, j, hit, score };
+        }
+      }
+    }
+
+    if (closest) {
+      const a = segments[closest.i];
+      const b = segments[closest.j];
+      const { x, y } = closest.hit;
+
+      a.endX = x;
+      a.endY = y;
+      a.hitBoss = false;
+      a.merged = true;
+
+      b.endX = x;
+      b.endY = y;
+      b.hitBoss = false;
+      b.merged = true;
+
+      const combinedElements = [...a.elements, ...b.elements];
+      junctions.push({ x, y, elements: combinedElements });
+
+      const sumX = a.dx + b.dx;
+      const sumY = a.dy + b.dy;
+      const sumLen = Math.hypot(sumX, sumY);
+      if (sumLen > 0.05) {
+        const ndx = sumX / sumLen;
+        const ndy = sumY / sumLen;
+        const trace = traceBeamRay(x, y, ndx, ndy, scene);
+        segments.push({
+          startX: x,
+          startY: y,
+          endX: trace.endX,
+          endY: trace.endY,
+          dx: ndx,
+          dy: ndy,
+          elements: combinedElements,
+          hitBoss: trace.hitBoss,
+          merged: false
+        });
+      }
+      mergedFound = true;
+    }
+  }
+
+  return { segments, junctions };
+}
+
+export function updateBeams(now) {
+  if (state.hostConn) return;
+  if (now - state.lastBeamTickAt < BEAM_TICK_MS) return;
+
+  const { segments } = computeBeams(now);
+  const bossSegments = segments.filter((seg) => seg.hitBoss);
+  if (!bossSegments.length) return;
+
+  state.lastBeamTickAt = now;
+  const scene = getActiveScene();
+
+  for (const seg of bossSegments) {
+    seg.elements.forEach((element, idx) => {
+      const offset = (idx - (seg.elements.length - 1) / 2) * 14;
+      const hitX = seg.endX - seg.dy * offset;
+      const hitY = seg.endY + seg.dx * offset;
+      const blocked = scene.onProjectileHitBoss?.({ element, x: hitX, y: hitY }, now);
+      if (!blocked) {
+        const hitId = `beam:${++state.bossHitCount}:${idx}`;
+        state.floatingDamage.set(hitId, {
+          id: hitId,
+          element,
+          x: hitX,
+          y: hitY,
+          startTime: now,
+          duration: 900
+        });
+      }
+    });
+  }
+}
 export function spawnProjectile(player, element, angle, chargeRatio, volleyIndex = 0, volleySize = 1) {
   if (!player || !Object.hasOwn(ELEMENT_COLORS, element)
     || !Number.isFinite(angle) || !Number.isFinite(chargeRatio)) return false;
@@ -197,4 +405,3 @@ export function updateProjectiles(deltaSeconds, now) {
     if (now - hit.startTime >= hit.duration) state.floatingDamage.delete(id);
   }
 }
-

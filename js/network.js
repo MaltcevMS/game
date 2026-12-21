@@ -49,7 +49,9 @@ export function getWorldState() {
       chargeElement: p.chargeElement,
       isCharging: p.isCharging,
       chargeRatio: p.chargeRatio,
-      comboElements: getPlayerElements(p)
+      comboElements: getPlayerElements(p),
+      isBeaming: p.isBeaming,
+      beamElement: p.beamElement
     })),
     projectiles: Array.from(state.projectiles.values(), (proj) => ({ ...proj })),
     bossHits: Array.from(state.floatingDamage.values(), (hit) => ({
@@ -123,11 +125,16 @@ function disposePeer() {
 function acceptPlayerState(playerId, message) {
   const player = state.players.get(playerId);
   if (!player || !Number.isFinite(message.x) || !Number.isFinite(message.y) || !Number.isFinite(message.angle)) return;
-  if (player.petrifiedUntil > performance.now()) return;
+  if (player.petrifiedUntil > performance.now()) {
+    player.isBeaming = false;
+    return;
+  }
   if (Object.hasOwn(ELEMENT_COLORS, message.chargeElement)) player.chargeElement = message.chargeElement;
   if (typeof message.isCharging === 'boolean') player.isCharging = message.isCharging;
   if (Number.isFinite(message.chargeRatio)) player.chargeRatio = Math.max(0, Math.min(1, message.chargeRatio));
   if (!player.isCharging) player.chargeRatio = 0;
+  if (Object.hasOwn(ELEMENT_COLORS, message.beamElement)) player.beamElement = message.beamElement;
+  if (typeof message.isBeaming === 'boolean') player.isBeaming = message.isBeaming;
   player.angle = message.angle;
   const scene = getActiveScene();
   player.x = Math.max(PLAYER_SIZE / 2, Math.min(scene.width - PLAYER_SIZE / 2, message.x));
@@ -299,6 +306,7 @@ export function startJoining() {
       if (sceneChanged) {
         renderSceneExplorer();
         state.chargeStartedAt = null;
+        state.isBeaming = false;
         setElementSelectionLocked(false);
       }
       const now = performance.now();
@@ -325,8 +333,10 @@ export function startJoining() {
             local.comboElements = comboElements;
             if (petrifiedFor > 0) {
               state.chargeStartedAt = null;
+              state.isBeaming = false;
               local.isCharging = false;
               local.chargeRatio = 0;
+              local.isBeaming = false;
               setElementSelectionLocked(false);
             }
           }
@@ -344,7 +354,9 @@ export function startJoining() {
           chargeElement: Object.hasOwn(ELEMENT_COLORS, remote.chargeElement) ? remote.chargeElement : 'fire',
           isCharging: remote.isCharging === true,
           chargeRatio: Number.isFinite(remote.chargeRatio) ? Math.max(0, Math.min(1, remote.chargeRatio)) : 0,
-          comboElements
+          comboElements,
+          isBeaming: remote.isBeaming === true,
+          beamElement: Object.hasOwn(ELEMENT_COLORS, remote.beamElement) ? remote.beamElement : 'fire'
         });
       }
 
@@ -391,5 +403,3 @@ export function startJoining() {
     disposePeer();
   });
 }
-
-

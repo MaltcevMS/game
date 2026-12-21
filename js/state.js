@@ -6,6 +6,8 @@ export const state = {
   selectedElement: 'fire',
   menuOpen: true,
   chargeStartedAt: null,
+  isBeaming: false,
+  lastBeamTickAt: 0,
   hasAuthoritativePlayerState: false,
   isHost: false,
   hostConn: null,

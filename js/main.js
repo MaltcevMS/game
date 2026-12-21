@@ -3,7 +3,7 @@ import { state, isPetrified, currentChargeRatio, getPlayerElements, clearPlayerC
 import { getActiveScene, applyScene, resetPlayersForScene, getInitialSceneId } from './scenes/scene-manager.js';
 import {
   createPlayer, updatePlayer, updateProjectiles,
-  updateLocalChargeState, updateElementCombinations, spawnVolley
+  updateLocalChargeState, updateElementCombinations, updateBeams, spawnVolley
 } from './physics.js';
 import {
   dom, fitArena, setMenuOpen, selectElement, setElementSelectionLocked,
@@ -28,6 +28,13 @@ function updateMouseWorldCoords(clientX, clientY) {
     state.mouse.x = canvasX;
     state.mouse.y = canvasY;
   }
+}
+
+function stopBeaming() {
+  if (!state.isBeaming) return;
+  state.isBeaming = false;
+  const player = state.players.get(state.myId);
+  if (player) player.isBeaming = false;
 }
 
 function finishCharge() {
@@ -68,9 +75,14 @@ function finishCharge() {
   clearPlayerCharge(player);
 }
 
+window.addEventListener('contextmenu', (event) => {
+  event.preventDefault();
+});
+
 window.addEventListener('keydown', (event) => {
   if (event.code === 'Escape') {
     event.preventDefault();
+    stopBeaming();
     setMenuOpen(!state.menuOpen);
     return;
   }
@@ -87,33 +99,50 @@ window.addEventListener('keyup', (event) => state.keys.delete(event.code));
 window.addEventListener('blur', () => {
   state.keys.clear();
   finishCharge();
+  stopBeaming();
 });
 
 dom.canvas.addEventListener('pointerdown', (event) => {
   dom.canvas.focus();
-  if (event.button !== 0 || state.chargeStartedAt !== null) return;
   const player = state.players.get(state.myId);
   if (player && isPetrified(player, performance.now())) return;
-  updateMouseWorldCoords(event.clientX, event.clientY);
-  state.chargeStartedAt = performance.now();
-  setElementSelectionLocked(true);
-  if (dom.canvas.setPointerCapture) dom.canvas.setPointerCapture(event.pointerId);
+
+  if (event.button === 0) {
+    if (state.chargeStartedAt !== null || state.isBeaming) return;
+    updateMouseWorldCoords(event.clientX, event.clientY);
+    state.chargeStartedAt = performance.now();
+    setElementSelectionLocked(true);
+    if (dom.canvas.setPointerCapture) dom.canvas.setPointerCapture(event.pointerId);
+  } else if (event.button === 2) {
+    event.preventDefault();
+    if (state.isBeaming || state.chargeStartedAt !== null) return;
+    updateMouseWorldCoords(event.clientX, event.clientY);
+    state.isBeaming = true;
+    if (dom.canvas.setPointerCapture) dom.canvas.setPointerCapture(event.pointerId);
+  }
 });
 
 dom.canvas.addEventListener('mousemove', (event) => updateMouseWorldCoords(event.clientX, event.clientY));
 window.addEventListener('pointermove', (event) => {
-  if (state.chargeStartedAt !== null) updateMouseWorldCoords(event.clientX, event.clientY);
+  if (state.chargeStartedAt !== null || state.isBeaming) updateMouseWorldCoords(event.clientX, event.clientY);
 });
 window.addEventListener('pointerup', (event) => {
   if (event.button === 0) finishCharge();
+  if (event.button === 2) stopBeaming();
 });
-window.addEventListener('pointercancel', finishCharge);
+window.addEventListener('pointercancel', () => {
+  finishCharge();
+  stopBeaming();
+});
 window.addEventListener('resize', fitArena);
 window.addEventListener('popstate', () => changeScene(getInitialSceneId()));
 
 setOnSceneSelect(changeScene);
 initUiEvents(startHosting, startJoining);
-resetPlayersForScene(() => setElementSelectionLocked(false));
+resetPlayersForScene(() => {
+  stopBeaming();
+  setElementSelectionLocked(false);
+});
 renderSceneExplorer();
 setSceneExplorerVisible(true);
 fitArena();
@@ -130,6 +159,7 @@ function frame(now) {
   if (!state.hostConn) {
     getActiveScene().update(now, () => {
       state.chargeStartedAt = null;
+      stopBeaming();
       setElementSelectionLocked(false);
     });
   }
@@ -138,6 +168,7 @@ function frame(now) {
   updateProjectiles(deltaSeconds, now);
   updateLocalChargeState(now);
   if (state.isHost) updateElementCombinations();
+  updateBeams(now);
   renderFrame(ctx, dom.canvas, now);
 
   if (now - lastNetworkUpdate >= NETWORK_UPDATE_MS) {
@@ -150,7 +181,9 @@ function frame(now) {
         angle: player.angle,
         chargeElement: state.selectedElement,
         isCharging: state.chargeStartedAt !== null,
-        chargeRatio: currentChargeRatio(now)
+        chargeRatio: currentChargeRatio(now),
+        beamElement: state.selectedElement,
+        isBeaming: state.isBeaming
       });
     }
     lastNetworkUpdate = now;
