@@ -5,7 +5,7 @@ import { gorgonaScene } from './gorgona-scene.js';
 import { radialStrikeScene } from './vortex-scene.js';
 import { dummyRoomScene } from './dummy-room.js';
 
-export const SCENES = Object.freeze([gorgonaScene, radialStrikeScene, arenaScene]);
+export const SCENES = Object.freeze([gorgonaScene, radialStrikeScene, arenaScene, dummyRoomScene]);
 const SCENE_MAP = new Map(SCENES.map((scene) => [scene.id, scene]));
 
 export function syncSceneUrl(sceneId) {
