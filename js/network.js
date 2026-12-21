@@ -95,7 +95,9 @@ export function broadcastWorldState() {
   for (const conn of clientConns.values()) send(conn, world);
 }
 
-function generateShortId() {
+function getHostRoomId() {
+  const custom = dom.joinInput.value.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  if (custom) return custom;
   return 'arena-' + Math.random().toString(36).substring(2, 7).toUpperCase();
 }
 
@@ -230,7 +232,7 @@ export function startHosting() {
   disposePeer();
   setNetworkUiLocked(true);
   setStatus('Creating room...');
-  peer = createPeer(generateShortId());
+  peer = createPeer(getHostRoomId());
   hostInitialized = false;
   watchPeerSignaling(peer);
 

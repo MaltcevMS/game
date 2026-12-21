@@ -164,6 +164,11 @@ export function initUiEvents(onHost, onJoin) {
   dom.closeMenuBtn.addEventListener('click', () => setMenuOpen(false));
   dom.sceneSearch.addEventListener('input', renderSceneExplorer);
 
+  dom.joinInput.value = localStorage.getItem('ea_room_code') || '';
+  dom.joinInput.addEventListener('input', () => {
+    localStorage.setItem('ea_room_code', dom.joinInput.value.trim());
+  });
+
   if (dom.turnUserInput && dom.turnPassInput) {
     dom.turnUserInput.value = localStorage.getItem('ea_turn_user') || '';
     dom.turnPassInput.value = localStorage.getItem('ea_turn_pass') || '';
