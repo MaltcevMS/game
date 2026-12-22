@@ -21,6 +21,8 @@ export const state = {
   playerName: localStorage.getItem('ea_player_name') || '',
   playerColor: localStorage.getItem('ea_player_color') || DEFAULT_PLAYER_COLOR,
   spellBindings: loadSavedBindings(),
+  lastUsedSlot: 'lmb',
+  elementFlash: null,
   menuOpen: true,
   chargeStartedAt: null,
   chargeBeamStartedAt: null,

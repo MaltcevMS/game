@@ -27,13 +27,43 @@
     <canvas id="gameCanvas" width="960" height="540" aria-label="Elemental Arena game" tabindex="0"></canvas>
   </div>
 
-  <div class="bottom-panel">
-    <button id="menuBtn" class="menu-trigger" aria-expanded="true" aria-controls="gameMenu">Menu</button>
-    <button id="scenePanelBtn" class="secondary" aria-expanded="false" aria-controls="featureExplorer">Scenes</button>
-    <div class="element-panel" role="group" aria-label="Select projectile element">
-      <button id="fireElementBtn" class="element-button fire" aria-pressed="true">1 - Fire</button>
-      <button id="waterElementBtn" class="element-button water" aria-pressed="false">2 - Water</button>
-      <button id="earthElementBtn" class="element-button earth" aria-pressed="false">3 - Earth</button>
+   <div class="bottom-panel" id="bottomHud">
+    <div class="hud-left-cluster">
+      <div class="hud-spell-row" id="hudSpellRow">
+        <div class="hud-slot-wrap" data-hud-slot="lmb">
+          <button type="button" class="hud-cycle-btn hud-cycle-prev" data-cycle-dir="-1" title="Previous spell (Q)" hidden>&lt; Q</button>
+          <div class="hud-spell-box" title="Left Click (LMB)">
+            <span class="hud-spell-icon" data-hud-icon>🔮</span>
+          </div>
+          <button type="button" class="hud-cycle-btn hud-cycle-next" data-cycle-dir="1" title="Next spell (E)" hidden>E &gt;</button>
+        </div>
+
+        <div class="hud-slot-wrap" data-hud-slot="mmb">
+          <button type="button" class="hud-cycle-btn hud-cycle-prev" data-cycle-dir="-1" title="Previous spell (Q)" hidden>&lt; Q</button>
+          <div class="hud-spell-box" title="Middle Click (MMB)">
+            <span class="hud-spell-icon" data-hud-icon>🌠</span>
+          </div>
+          <button type="button" class="hud-cycle-btn hud-cycle-next" data-cycle-dir="1" title="Next spell (E)" hidden>E &gt;</button>
+        </div>
+
+        <div class="hud-slot-wrap" data-hud-slot="rmb">
+          <button type="button" class="hud-cycle-btn hud-cycle-prev" data-cycle-dir="-1" title="Previous spell (Q)" hidden>&lt; Q</button>
+          <div class="hud-spell-box" title="Right Click (RMB)">
+            <span class="hud-spell-icon" data-hud-icon>🔦</span>
+          </div>
+          <button type="button" class="hud-cycle-btn hud-cycle-next" data-cycle-dir="1" title="Next spell (E)" hidden>E &gt;</button>
+        </div>
+      </div>
+
+      <div class="hud-hp-bar" id="hudHpBar" role="progressbar" aria-valuemin="0" aria-valuemax="10" aria-valuenow="10">
+        <div class="hud-hp-fill" id="hudHpFill"></div>
+        <span class="hud-hp-text" id="hudHpText">10/10</span>
+      </div>
+    </div>
+
+    <div class="hud-right-controls">
+      <button id="scenePanelBtn" class="secondary hud-pill-btn" type="button" aria-controls="featureExplorer" aria-expanded="true" hidden>Hide scenes</button>
+      <button id="menuBtn" class="hud-menu-circle" type="button" aria-haspopup="dialog" aria-controls="gameMenu" aria-expanded="true" title="Menu (Esc)">☰</button>
     </div>
   </div>
 

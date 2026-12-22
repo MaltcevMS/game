@@ -4,20 +4,26 @@ import { getActiveScene } from './scenes/scene-manager.js';
 import { drawChargeArea, drawProjectiles } from './spells/elemental-ball.js';
 import { drawBeams } from './spells/elemental-beam.js';
 import { drawAoes } from './spells/elemental-aoe.js';
+import { drawStorms } from './spells/elemental-storm.js';
+import { drawAuras } from './spells/elemental-aura.js';
 import { drawArcProjectiles } from './spells/arc-elemental-ball.js';
 import { drawBouncingOrbs } from './spells/bouncing-elemental-orb.js';
 import { drawReturningProjectiles } from './spells/returning-projectile.js';
 import { drawCones } from './spells/elemental-cone.js';
 import { drawWaves } from './spells/elemental-wave.js';
-import { drawShields } from './spells/elemental-shield.js';
-import { drawStorms } from './spells/elemental-storm.js';
-import { drawAuras } from './spells/elemental-aura.js';
 import { drawChargeBeams } from './spells/elemental-charge.js';
 import { drawDrains } from './spells/elemental-drain.js';
+import { drawShields } from './spells/elemental-shield.js';
 import { drawSelfBuffs } from './spells/self-buffs.js';
 import { drawPendingSwaps } from './spells/elemental-swap.js';
 import { drawZonesAndTerrain } from './spells/zones-and-terrain.js';
 import { drawStatusOverlays } from './spells/status-effects.js';
+
+const ELEMENT_FLASH_ICONS = {
+  fire: '🔥',
+  water: '💧',
+  earth: '🌿'
+};
 
 function isMouseOverPlayer(player) {
   const half = PLAYER_SIZE / 2 + 6;
@@ -77,12 +83,6 @@ function drawPlayer(ctx, player, now) {
     ctx.fillText('HIT!', player.x, player.y - PLAYER_SIZE / 2 - 8);
   }
 
-  ctx.fillStyle = '#0f1117';
-  ctx.textAlign = 'center';
-  ctx.font = '700 22px system-ui, sans-serif';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(String(player.hp), player.x, player.y);
-
   if (isMouseOverPlayer(player)) drawHoverNameplate(ctx, player);
 }
 
@@ -104,6 +104,41 @@ function drawFloatingDamage(ctx, now) {
   }
 }
 
+function drawElementFlash(ctx, canvas, now) {
+  const flash = state.elementFlash;
+  if (!flash) return;
+  const elapsed = now - flash.startTime;
+  if (elapsed >= 800) {
+    state.elementFlash = null;
+    return;
+  }
+
+  const alpha = elapsed <= 300
+    ? 0.70
+    : 0.70 * Math.max(0, 1 - (elapsed - 300) / 500);
+
+  const color = ELEMENT_COLORS[flash.element] || '#f8fafc';
+  const cx = canvas.width / 2;
+  const cy = canvas.height / 2;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 48, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  ctx.font = '46px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(ELEMENT_FLASH_ICONS[flash.element] || '✨', cx, cy + 2);
+  ctx.restore();
+}
+
 export function renderFrame(ctx, canvas, now) {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   const scene = getActiveScene();
@@ -114,17 +149,11 @@ export function renderFrame(ctx, canvas, now) {
   }
 
   scene.drawFloor(ctx, now);
-  drawAoes(ctx, now);
-  drawCones(ctx, now);
   drawZonesAndTerrain(ctx, now);
+  drawAoes(ctx, now);
   drawStorms(ctx, now);
   drawAuras(ctx, now);
-  drawSelfBuffs(ctx, now);
-  drawChargeBeams(ctx, now);
-  drawDrains(ctx, now);
-  drawPendingSwaps(ctx);
-  drawGrapples(ctx);
-  drawStatusOverlays(ctx, now);
+  drawCones(ctx, now);
 
   for (const player of state.players.values()) {
     const chargeRatio = player.id === state.myId
@@ -134,16 +163,22 @@ export function renderFrame(ctx, canvas, now) {
   }
 
   drawBeams(ctx, now);
+  drawChargeBeams(ctx, now);
+  drawDrains(ctx, now);
   drawProjectiles(ctx);
   drawBouncingOrbs(ctx);
   drawReturningProjectiles(ctx, now);
   drawWaves(ctx);
 
   for (const player of state.players.values()) drawPlayer(ctx, player, now);
+  drawSelfBuffs(ctx, now);
   drawShields(ctx, now);
+  drawPendingSwaps(ctx);
   drawArcProjectiles(ctx);
+  drawStatusOverlays(ctx, now);
   drawFloatingDamage(ctx, now);
   ctx.restore();
 
   scene.drawHud(ctx, now);
+  drawElementFlash(ctx, canvas, now);
 }

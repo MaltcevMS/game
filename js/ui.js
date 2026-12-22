@@ -6,6 +6,10 @@ import { SPELL_CATEGORIES, SPELLS, DEFAULT_BINDINGS, getSpellById } from './spel
 export const dom = {
   canvas: document.getElementById('gameCanvas'),
   arenaStage: document.getElementById('arenaStage'),
+  bottomHud: document.getElementById('bottomHud'),
+  hudHpBar: document.getElementById('hudHpBar'),
+  hudHpFill: document.getElementById('hudHpFill'),
+  hudHpText: document.getElementById('hudHpText'),
   playerNameInput: document.getElementById('playerNameInput'),
   playerColorPicker: document.getElementById('playerColorPicker'),
   hostOrJoinBtn: document.getElementById('hostOrJoinBtn'),
@@ -37,12 +41,7 @@ export const dom = {
   bossesScenes: document.getElementById('bossesScenes'),
   roomsFolder: document.getElementById('roomsFolder'),
   roomsScenes: document.getElementById('roomsScenes'),
-  scenePanelBtn: document.getElementById('scenePanelBtn'),
-  elementButtons: {
-    fire: document.getElementById('fireElementBtn'),
-    water: document.getElementById('waterElementBtn'),
-    earth: document.getElementById('earthElementBtn')
-  }
+  scenePanelBtn: document.getElementById('scenePanelBtn')
 };
 
 let onSceneSelectCallback = null;
@@ -94,6 +93,45 @@ function renderMouseSlots() {
   highlightMouseZone(activeSlot);
 }
 
+export function renderBottomHud() {
+  if (dom.bottomHud) dom.bottomHud.dataset.element = state.selectedElement;
+
+  for (const wrap of document.querySelectorAll('[data-hud-slot]')) {
+    const slot = wrap.dataset.hudSlot;
+    const spell = getSpellById(state.spellBindings[slot]);
+    const iconEl = wrap.querySelector('[data-hud-icon]');
+    if (iconEl) iconEl.textContent = spell.icon;
+    const isLast = slot === state.lastUsedSlot;
+    for (const btn of wrap.querySelectorAll('.hud-cycle-btn')) {
+      btn.hidden = !isLast;
+    }
+  }
+
+  const local = state.players.get(state.myId);
+  const maxHp = 10;
+  const hp = Math.max(0, Math.min(maxHp, local?.hp ?? maxHp));
+  if (dom.hudHpFill) dom.hudHpFill.style.width = `${(hp / maxHp) * 100}%`;
+  if (dom.hudHpText) dom.hudHpText.textContent = `${hp}/${maxHp}`;
+  if (dom.hudHpBar) dom.hudHpBar.setAttribute('aria-valuenow', String(hp));
+}
+
+export function setLastUsedSlot(slot) {
+  if (!slot || state.lastUsedSlot === slot) return;
+  state.lastUsedSlot = slot;
+  renderBottomHud();
+}
+
+export function cycleLastUsedSlotSpell(delta) {
+  const slot = state.lastUsedSlot || 'lmb';
+  const currentId = state.spellBindings[slot];
+  const idx = SPELLS.findIndex((s) => s.id === currentId);
+  const nextIdx = ((idx === -1 ? 0 : idx) + delta + SPELLS.length) % SPELLS.length;
+  state.spellBindings[slot] = SPELLS[nextIdx].id;
+  draftBindings = { ...state.spellBindings };
+  localStorage.setItem('ea_spell_bindings', JSON.stringify(state.spellBindings));
+  renderMouseSlots();
+  renderBottomHud();
+}
 function renderGrimoireBody() {
   if (!dom.grimoireBody) return;
   const currentSpellId = activeSlot ? draftBindings[activeSlot] : null;
@@ -227,7 +265,6 @@ export function fitArena() {
   dom.canvas.style.width = `${width}px`;
   dom.canvas.style.height = `${width / aspectRatio}px`;
 }
-
 export function setSceneExplorerVisible(visible) {
   dom.featureExplorer.hidden = !visible;
   dom.scenePanelBtn.hidden = !visible;
@@ -282,16 +319,14 @@ export function setMenuOpen(open) {
 }
 
 export function selectElement(element) {
-  if (state.chargeStartedAt !== null) return;
+  if (state.chargeStartedAt !== null || state.chargeBeamStartedAt !== null) return;
+  if (state.selectedElement === element) return;
   state.selectedElement = element;
-  for (const [name, button] of Object.entries(dom.elementButtons)) {
-    button.setAttribute('aria-pressed', String(name === state.selectedElement));
-  }
+  state.elementFlash = { element, startTime: performance.now() };
+  renderBottomHud();
 }
 
-export function setElementSelectionLocked(locked) {
-  for (const button of Object.values(dom.elementButtons)) button.disabled = locked;
-}
+export function setElementSelectionLocked() {}
 
 function initPlayerProfileUi() {
   if (!PLAYER_COLORS.includes(state.playerColor)) state.playerColor = DEFAULT_PLAYER_COLOR;
@@ -334,6 +369,13 @@ function initPlayerProfileUi() {
 export function initUiEvents(onHostOrJoin) {
   initPlayerProfileUi();
   renderMouseSlots();
+  renderBottomHud();
+
+  for (const btn of document.querySelectorAll('.hud-cycle-btn')) {
+    btn.addEventListener('click', () => {
+      cycleLastUsedSlotSpell(Number(btn.dataset.cycleDir) || 1);
+    });
+  }
 
   if (dom.grimoireCategorySelect) {
     for (const cat of SPELL_CATEGORIES) {
@@ -374,6 +416,7 @@ export function initUiEvents(onHostOrJoin) {
   dom.settingsOkBtn.addEventListener('click', () => {
     state.spellBindings = { ...draftBindings };
     localStorage.setItem('ea_spell_bindings', JSON.stringify(state.spellBindings));
+    renderBottomHud();
     setMenuOpen(false);
   });
   dom.settingsCancelBtn.addEventListener('click', () => {
@@ -420,9 +463,6 @@ export function initUiEvents(onHostOrJoin) {
   dom.menuOverlay.addEventListener('click', (e) => {
     if (e.target === dom.menuOverlay) setMenuOpen(false);
   });
-  for (const [el, btn] of Object.entries(dom.elementButtons)) {
-    btn.addEventListener('click', () => selectElement(el));
-  }
   dom.joinInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !dom.hostOrJoinBtn.disabled) onHostOrJoin();
   });

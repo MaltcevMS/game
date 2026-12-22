@@ -1,4 +1,4 @@
-import { MOVEMENT_KEYS, NETWORK_UPDATE_MS, WORLD_UPDATE_MS } from './config.js';
+import { MOVEMENT_KEYS, NETWORK_UPDATE_MS, WORLD_UPDATE_MS, ELEMENT_ORDER } from './config.js';
 import { state, isPetrified, currentChargeRatio, getPlayerElements, clearPlayerCharge } from './state.js';
 import { getActiveScene, applyScene, resetPlayersForScene, getInitialSceneId } from './scenes/scene-manager.js';
 import { createPlayer, updatePlayer, updateFloatingDamage } from './physics.js';
@@ -28,7 +28,8 @@ import { spawnWall, spawnGround, spawnRune, updateZonesAndTerrain } from './spel
 import { updateStatuses } from './spells/status-effects.js';
 import {
   dom, fitArena, setMenuOpen, selectElement, setElementSelectionLocked,
-  renderSceneExplorer, setSceneExplorerVisible, setOnSceneSelect, initUiEvents
+  renderSceneExplorer, setSceneExplorerVisible, setOnSceneSelect, initUiEvents,
+  renderBottomHud, setLastUsedSlot, cycleLastUsedSlotSpell
 } from './ui.js';
 import { send, changeScene, broadcastWorldState, startHostOrJoin } from './network.js';
 import { renderFrame } from './renderer.js';
@@ -153,7 +154,6 @@ function castInstantSpell(spellId) {
   else if (spellId === 'elemental-wave') spawned = spawnWave(player, state.selectedElement, angle, now);
   else if (spellId === 'elemental-blink') spawned = castBlink(player, state.selectedElement, targetX, targetY, now);
   else if (spellId === 'elemental-swap') spawned = castSwap(player, state.selectedElement, targetX, targetY, now);
-  else if (spellId === 'grapple-tether') spawned = castGrapple(player, state.selectedElement, angle, now);
   else if (spellId === 'elemental-shield') spawned = spawnShield(player, state.selectedElement, now);
   else if (spellId === 'elemental-infusion') spawned = castInfusion(player, state.selectedElement, now);
   else if (spellId === 'elemental-haste') spawned = castHaste(player, state.selectedElement, now);
@@ -203,10 +203,18 @@ function finishCharge() {
   spawnVolley(player, getPlayerElements(player), player.angle, chargeRatio);
   clearPlayerCharge(player);
 }
-
 window.addEventListener('contextmenu', (event) => {
   event.preventDefault();
 });
+
+window.addEventListener('wheel', (event) => {
+  if (state.menuOpen || event.deltaY === 0) return;
+  event.preventDefault();
+  const dir = event.deltaY > 0 ? 1 : -1;
+  const idx = ELEMENT_ORDER.indexOf(state.selectedElement);
+  const next = ELEMENT_ORDER[(idx + dir + ELEMENT_ORDER.length) % ELEMENT_ORDER.length];
+  selectElement(next);
+}, { passive: false });
 
 window.addEventListener('keydown', (event) => {
   if (event.code === 'Escape') {
@@ -220,6 +228,8 @@ window.addEventListener('keydown', (event) => {
   const element = { Digit1: 'fire', Digit2: 'water', Digit3: 'earth' }[event.code];
   if (element) selectElement(element);
   if (state.menuOpen) return;
+  if (event.code === 'KeyQ') { cycleLastUsedSlotSpell(-1); return; }
+  if (event.code === 'KeyE') { cycleLastUsedSlotSpell(1); return; }
   if (MOVEMENT_KEYS.has(event.code)) event.preventDefault();
   state.keys.add(event.code);
 });
@@ -240,6 +250,8 @@ dom.canvas.addEventListener('pointerdown', (event) => {
   const slot = BUTTON_TO_SLOT[event.button];
   if (!slot) return;
   event.preventDefault();
+  setLastUsedSlot(slot);
+
   const spellId = state.spellBindings[slot];
   const isBusy = state.chargeStartedAt !== null || state.chargeBeamStartedAt !== null || heldChannelSlot !== null;
 
@@ -339,7 +351,6 @@ function frame(now) {
   updateBouncingOrbs(deltaSeconds, now);
   updateReturningProjectiles(deltaSeconds, now);
   updateWaves(deltaSeconds, now);
-  updateGrapples(deltaSeconds, now);
   updateCones(now);
   updateShields(now);
   updateAoes(now);
@@ -356,6 +367,7 @@ function frame(now) {
   updateLocalBeamState(now);
   if (state.isHost) updateElementCombinations();
   updateBeams(now);
+  renderBottomHud();
   renderFrame(ctx, dom.canvas, now);
 
   if (now - lastNetworkUpdate >= NETWORK_UPDATE_MS) {
