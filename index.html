@@ -171,30 +171,20 @@
 <div id="spellGrimoire" class="grimoire-modal" role="dialog" aria-modal="true" aria-labelledby="grimoireTargetLabel" hidden>
   <div class="grimoire-dialog">
     <div class="grimoire-topbar">
-      <span id="grimoireTargetLabel" class="grimoire-title">Assign Ability</span>
+      <span id="grimoireTargetLabel" class="grimoire-title">ASSIGN ABILITY</span>
       <button id="grimoireCloseBtn" class="grimoire-close-x" type="button" aria-label="Close Spell Grimoire">✕</button>
     </div>
 
     <div class="grimoire-toolbar">
-      <span class="grimoire-filter-label">All Categories</span>
-      <div class="grimoire-controls">
-        <button id="grimoireExpandAllBtn" class="secondary tiny-btn" type="button">Expand All</button>
-        <button id="grimoireCollapseAllBtn" class="secondary tiny-btn" type="button">Collapse All</button>
-      </div>
+      <input id="grimoireSearchInput" class="grimoire-search" type="text" placeholder="Search spell name, behavior, or tag..." autocomplete="off" />
+      <select id="grimoireCategorySelect" class="grimoire-select" aria-label="Filter by category">
+        <option value="all">ALL CATEGORIES</option>
+      </select>
+      <button id="grimoireExpandAllBtn" class="grimoire-btn" type="button">EXPAND ALL</button>
+      <button id="grimoireCollapseAllBtn" class="grimoire-btn" type="button">COLLAPSE ALL</button>
     </div>
 
-    <div class="grimoire-table-wrap">
-      <table class="grimoire-table">
-        <thead>
-          <tr>
-            <th>Ability</th>
-            <th>Category</th>
-            <th>Description</th>
-          </tr>
-        </thead>
-        <tbody id="grimoireTableBody"></tbody>
-      </table>
-    </div>
+    <div id="grimoireBody" class="grimoire-body"></div>
   </div>
 </div>
 
