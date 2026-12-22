@@ -29,6 +29,24 @@ export const ARC_PEAK_HEIGHT = 115;
 export const ARC_IMPACT_RADIUS = 56;
 export const ARC_COOLDOWN_MS = 500;
 
+export const BURST_COUNT = 3;
+export const BURST_SPREAD_RAD = 0.24;
+export const BURST_COOLDOWN_MS = 450;
+
+export const BOUNCE_MAX_HITS = 5;
+export const BOUNCE_SPEED = 560;
+export const BOUNCE_LIFETIME = 3.2;
+export const BOUNCE_COOLDOWN_MS = 450;
+
+export const RETURN_MAX_RANGE = 340;
+export const RETURN_SPEED = 600;
+export const RETURN_PAUSE_SEC = 0.18;
+export const RETURN_COOLDOWN_MS = 550;
+
+export const NOVA_RADIUS = 145;
+export const NOVA_DURATION_MS = 500;
+export const NOVA_COOLDOWN_MS = 850;
+
 export const NETWORK_UPDATE_MS = 50;
 export const WORLD_UPDATE_MS = 100;
 
@@ -45,16 +63,16 @@ export const MOVEMENT_KEYS = new Set([
 ]);
 
 export const PLAYER_COLORS = [
-  '#22c55e', // Emerald
-  '#38bdf8', // Sky
-  '#f97316', // Orange
-  '#a855f7', // Purple
-  '#eab308', // Yellow
-  '#ec4899', // Pink
-  '#14b8a6', // Teal
-  '#f43f5e'  // Rose
+  '#22c55e',
+  '#38bdf8',
+  '#f97316',
+  '#a855f7',
+  '#eab308',
+  '#ec4899',
+  '#14b8a6',
+  '#f43f5e'
 ];
 export const DEFAULT_PLAYER_COLOR = PLAYER_COLORS[0];
 
 export const PEER_SERVER_HOST = new URLSearchParams(window.location.search).get('peerServer')
-  || 'maltcevms-elemental-arena-peer.onrender.com';
+  || 'https://onrender.com';

@@ -1,5 +1,3 @@
-import { spawnArcBall } from './spells/arc-elemental-ball.js';
-
 import {
   PEER_SERVER_HOST, ELEMENT_COLORS, ELEMENT_ORDER,
   PLAYER_COLORS, DEFAULT_PLAYER_COLOR,
@@ -10,6 +8,11 @@ import { getActiveScene, applyScene, resetPlayersForScene, resolveSceneObstacleC
 import { createPlayer } from './physics.js';
 import { updateElementCombinations, spawnVolley } from './spells/elemental-ball.js';
 import { spawnAoe } from './spells/elemental-aoe.js';
+import { spawnArcBall } from './spells/arc-elemental-ball.js';
+import { spawnBurst } from './spells/elemental-burst.js';
+import { spawnBouncingOrb } from './spells/bouncing-elemental-orb.js';
+import { spawnReturningProjectile } from './spells/returning-projectile.js';
+import { spawnNova } from './spells/elemental-nova.js';
 import {
   dom, setNetworkUiLocked, setStatus, setSceneExplorerCollapsed,
   renderSceneExplorer, setMenuOpen, setElementSelectionLocked
@@ -92,20 +95,30 @@ export function getWorldState() {
       age: Math.max(0, now - aoe.startTime),
       duration: aoe.duration
     })),
-    arcProjectiles: Array.from(state.arcProjectiles.values(), (arc) => ({
-      id: arc.id,
-      ownerId: arc.ownerId,
-      element: arc.element,
-      startX: arc.startX,
-      startY: arc.startY,
-      endX: arc.endX,
-      endY: arc.endY,
-      x: arc.x,
-      y: arc.y,
-      z: arc.z,
-      peakHeight: arc.peakHeight,
-      elapsed: arc.elapsed,
-      duration: arc.duration
+    arcProjectiles: Array.from(state.arcProjectiles.values(), (arc) => ({ ...arc })),
+    bouncingOrbs: Array.from(state.bouncingOrbs.values(), (orb) => ({
+      id: orb.id,
+      ownerId: orb.ownerId,
+      element: orb.element,
+      x: orb.x,
+      y: orb.y,
+      vx: orb.vx,
+      vy: orb.vy,
+      radius: orb.radius,
+      bouncesLeft: orb.bouncesLeft,
+      life: orb.life
+    })),
+    returningProjectiles: Array.from(state.returningProjectiles.values(), (ret) => ({
+      id: ret.id,
+      ownerId: ret.ownerId,
+      element: ret.element,
+      x: ret.x,
+      y: ret.y,
+      angle: ret.angle,
+      phase: ret.phase,
+      traveled: ret.traveled,
+      pauseRemaining: ret.pauseRemaining,
+      radius: ret.radius
     })),
     bossHits: Array.from(state.floatingDamage.values(), (hit) => ({
       id: hit.id,
@@ -150,7 +163,6 @@ function createPeer(id) {
   };
   return id ? new Peer(id, options) : new Peer(options);
 }
-
 function reconnectPeerSignaling() {
   if (!peer || peer.destroyed || !peer.disconnected || peerReconnectTimer !== null) return;
   peerReconnectTimer = setTimeout(() => {
@@ -179,6 +191,7 @@ function watchPeerSignaling(currentPeer) {
     }
   });
 }
+
 function disposePeer() {
   if (peerReconnectTimer !== null) {
     clearTimeout(peerReconnectTimer);
@@ -238,16 +251,17 @@ function handleHostMessage(connection, message) {
     if (spawned) broadcastWorldState();
     return;
   }
-  if (message.type === 'aoe' && state.players.has(connection.peer)) {
+  if (message.type === 'cast-spell' && state.players.has(connection.peer)) {
     const player = state.players.get(connection.peer);
     if (!Object.hasOwn(ELEMENT_COLORS, message.element)) return;
-    if (spawnAoe(player, message.element, message.x, message.y)) broadcastWorldState();
-    return;
-  }
-  if (message.type === 'arc' && state.players.has(connection.peer)) {
-    const player = state.players.get(connection.peer);
-    if (!Object.hasOwn(ELEMENT_COLORS, message.element)) return;
-    if (spawnArcBall(player, message.element, message.x, message.y)) broadcastWorldState();
+    let spawned = false;
+    if (message.spellId === 'elemental-aoe') spawned = spawnAoe(player, message.element, message.x, message.y);
+    else if (message.spellId === 'arc-elemental-ball') spawned = spawnArcBall(player, message.element, message.x, message.y);
+    else if (message.spellId === 'elemental-burst') spawned = spawnBurst(player, message.element, message.angle);
+    else if (message.spellId === 'bouncing-elemental-orb') spawned = spawnBouncingOrb(player, message.element, message.angle);
+    else if (message.spellId === 'returning-projectile') spawned = spawnReturningProjectile(player, message.element, message.angle);
+    else if (message.spellId === 'elemental-nova') spawned = spawnNova(player, message.element);
+    if (spawned) broadcastWorldState();
     return;
   }
   if (message.type === 'ready') send(connection, getWorldState());
@@ -328,7 +342,6 @@ export function startHosting(preferredRoomId) {
     }
   });
 }
-
 function syncBossHits(hits, now) {
   if (!Array.isArray(hits)) return;
   const activeIds = new Set();
@@ -481,24 +494,6 @@ export function startHostOrJoin() {
         }
       }
 
-       if (Array.isArray(message.arcProjectiles)) {
-        const activeArcIds = new Set();
-        for (const arc of message.arcProjectiles) {
-          if (!arc || typeof arc.id !== 'string' || !Object.hasOwn(ELEMENT_COLORS, arc.element)
-            || ![arc.startX, arc.startY, arc.endX, arc.endY, arc.x, arc.y, arc.z,
-              arc.peakHeight, arc.elapsed, arc.duration].every(Number.isFinite)) continue;
-          activeArcIds.add(arc.id);
-          if (!state.arcProjectiles.has(arc.id)) {
-            state.arcProjectiles.set(arc.id, { ...arc });
-          }
-        }
-        for (const [id, existing] of state.arcProjectiles) {
-          if (!activeArcIds.has(id) && existing.ownerId !== state.myId) {
-            state.arcProjectiles.delete(id);
-          }
-        }
-      }
-
       if (Array.isArray(message.aoes)) {
         const activeAoeIds = new Set();
         for (const aoe of message.aoes) {
@@ -520,9 +515,43 @@ export function startHostOrJoin() {
           }
         }
         for (const [id, existing] of state.aoes) {
-          if (!activeAoeIds.has(id) && existing.ownerId !== state.myId) {
-            state.aoes.delete(id);
-          }
+          if (!activeAoeIds.has(id) && existing.ownerId !== state.myId) state.aoes.delete(id);
+        }
+      }
+
+      if (Array.isArray(message.arcProjectiles)) {
+        const activeArcIds = new Set();
+        for (const arc of message.arcProjectiles) {
+          if (!arc || typeof arc.id !== 'string' || !Object.hasOwn(ELEMENT_COLORS, arc.element)
+            || ![arc.startX, arc.startY, arc.endX, arc.endY, arc.x, arc.y, arc.z,
+              arc.peakHeight, arc.elapsed, arc.duration].every(Number.isFinite)) continue;
+          activeArcIds.add(arc.id);
+          if (!state.arcProjectiles.has(arc.id)) state.arcProjectiles.set(arc.id, { ...arc });
+        }
+        for (const [id, existing] of state.arcProjectiles) {
+          if (!activeArcIds.has(id) && existing.ownerId !== state.myId) state.arcProjectiles.delete(id);
+        }
+      }
+
+      if (Array.isArray(message.bouncingOrbs)) {
+        state.bouncingOrbs.clear();
+        for (const orb of message.bouncingOrbs) {
+          if (!orb || typeof orb.id !== 'string' || !Object.hasOwn(ELEMENT_COLORS, orb.element)
+            || ![orb.x, orb.y, orb.vx, orb.vy, orb.radius, orb.bouncesLeft, orb.life].every(Number.isFinite)) continue;
+          state.bouncingOrbs.set(orb.id, { ...orb, lastHitEntity: null, lastHitCooldown: 0 });
+        }
+      }
+
+      if (Array.isArray(message.returningProjectiles)) {
+        state.returningProjectiles.clear();
+        for (const ret of message.returningProjectiles) {
+          if (!ret || typeof ret.id !== 'string' || !Object.hasOwn(ELEMENT_COLORS, ret.element)
+            || ![ret.x, ret.y, ret.angle, ret.traveled, ret.pauseRemaining, ret.radius].every(Number.isFinite)) continue;
+          state.returningProjectiles.set(ret.id, {
+            ...ret,
+            hitKeysOut: new Set(),
+            hitKeysBack: new Set()
+          });
         }
       }
     });

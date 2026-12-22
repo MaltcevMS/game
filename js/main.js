@@ -1,4 +1,3 @@
-import { spawnArcBall, updateArcProjectiles } from './spells/arc-elemental-ball.js';
 import { MOVEMENT_KEYS, NETWORK_UPDATE_MS, WORLD_UPDATE_MS } from './config.js';
 import { state, isPetrified, currentChargeRatio, getPlayerElements, clearPlayerCharge } from './state.js';
 import { getActiveScene, applyScene, resetPlayersForScene, getInitialSceneId } from './scenes/scene-manager.js';
@@ -9,6 +8,11 @@ import {
 } from './spells/elemental-ball.js';
 import { updateLocalBeamState, updateBeams } from './spells/elemental-beam.js';
 import { spawnAoe, updateAoes } from './spells/elemental-aoe.js';
+import { spawnArcBall, updateArcProjectiles } from './spells/arc-elemental-ball.js';
+import { spawnBurst } from './spells/elemental-burst.js';
+import { spawnBouncingOrb, updateBouncingOrbs } from './spells/bouncing-elemental-orb.js';
+import { spawnReturningProjectile, updateReturningProjectiles } from './spells/returning-projectile.js';
+import { spawnNova } from './spells/elemental-nova.js';
 import {
   dom, fitArena, setMenuOpen, selectElement, setElementSelectionLocked,
   renderSceneExplorer, setSceneExplorerVisible, setOnSceneSelect, initUiEvents
@@ -65,58 +69,40 @@ function stopBeaming() {
   sendLocalPlayerState();
 }
 
-function castArcBall() {
+function castInstantSpell(spellId) {
   const now = performance.now();
   const player = state.players.get(state.myId);
   if (!player || isPetrified(player, now)) return;
 
   const targetX = state.mouse.x;
   const targetY = state.mouse.y;
+  const angle = Math.atan2(targetY - player.y, targetX - player.x);
+  player.angle = angle;
 
   if (state.hostConn) {
-    const spawned = spawnArcBall(player, state.selectedElement, targetX, targetY, now);
-    if (spawned) {
-      send(state.hostConn, {
-        type: 'arc',
-        element: state.selectedElement,
-        x: targetX,
-        y: targetY
-      });
-    }
+    send(state.hostConn, {
+      type: 'cast-spell',
+      spellId,
+      element: state.selectedElement,
+      x: targetX,
+      y: targetY,
+      angle
+    });
+    if (spellId === 'elemental-aoe') spawnAoe(player, state.selectedElement, targetX, targetY, now);
+    else if (spellId === 'arc-elemental-ball') spawnArcBall(player, state.selectedElement, targetX, targetY, now);
+    else if (spellId === 'elemental-nova') spawnNova(player, state.selectedElement, now);
     return;
   }
 
-  const spawned = spawnArcBall(player, state.selectedElement, targetX, targetY, now);
-  if (spawned && state.isHost) {
-    broadcastWorldState();
-  }
-}
+  let spawned = false;
+  if (spellId === 'elemental-aoe') spawned = spawnAoe(player, state.selectedElement, targetX, targetY, now);
+  else if (spellId === 'arc-elemental-ball') spawned = spawnArcBall(player, state.selectedElement, targetX, targetY, now);
+  else if (spellId === 'elemental-burst') spawned = spawnBurst(player, state.selectedElement, angle, now);
+  else if (spellId === 'bouncing-elemental-orb') spawned = spawnBouncingOrb(player, state.selectedElement, angle, now);
+  else if (spellId === 'returning-projectile') spawned = spawnReturningProjectile(player, state.selectedElement, angle, now);
+  else if (spellId === 'elemental-nova') spawned = spawnNova(player, state.selectedElement, now);
 
-function castAoe() {
-  const now = performance.now();
-  const player = state.players.get(state.myId);
-  if (!player || isPetrified(player, now)) return;
-
-  const targetX = state.mouse.x;
-  const targetY = state.mouse.y;
-
-  if (state.hostConn) {
-    const spawned = spawnAoe(player, state.selectedElement, targetX, targetY, now);
-    if (spawned) {
-      send(state.hostConn, {
-        type: 'aoe',
-        element: state.selectedElement,
-        x: targetX,
-        y: targetY
-      });
-    }
-    return;
-  }
-
-  const spawned = spawnAoe(player, state.selectedElement, targetX, targetY, now);
-  if (spawned && state.isHost) {
-    broadcastWorldState();
-  }
+  if (spawned && state.isHost) broadcastWorldState();
 }
 
 function finishCharge() {
@@ -211,12 +197,9 @@ dom.canvas.addEventListener('pointerdown', (event) => {
     }
     sendLocalPlayerState();
     if (dom.canvas.setPointerCapture) dom.canvas.setPointerCapture(event.pointerId);
-  } else if (spellId === 'elemental-aoe') {
+  } else {
     updateMouseWorldCoords(event.clientX, event.clientY);
-    castAoe();
-  } else if (spellId === 'arc-elemental-ball') {
-    updateMouseWorldCoords(event.clientX, event.clientY);
-    castArcBall();
+    castInstantSpell(spellId);
   }
 });
 
@@ -275,8 +258,10 @@ function frame(now) {
 
   updatePlayer(deltaSeconds, now);
   updateProjectiles(deltaSeconds, now);
-  updateAoes(now);
   updateArcProjectiles(deltaSeconds, now);
+  updateBouncingOrbs(deltaSeconds, now);
+  updateReturningProjectiles(deltaSeconds, now);
+  updateAoes(now);
   updateFloatingDamage(now);
   updateLocalChargeState(now);
   updateLocalBeamState(now);

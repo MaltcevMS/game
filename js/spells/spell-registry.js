@@ -36,7 +36,7 @@ export const SPELLS = [
     icon: '🔱',
     description: 'Fires 3 projectiles in a horizontal spread cone; can fire uniform or mixed elements.',
     tags: ['CONE', 'MULTI-HIT', 'SPREAD'],
-    implemented: false
+    implemented: true
   },
   {
     id: 'bouncing-elemental-orb',
@@ -45,7 +45,7 @@ export const SPELLS = [
     icon: '💠',
     description: 'Bounces off everything up to a set number of times.',
     tags: ['BOUNCE', 'RICOCHET', 'CROWD'],
-    implemented: false
+    implemented: true
   },
   {
     id: 'returning-projectile',
@@ -54,7 +54,7 @@ export const SPELLS = [
     icon: '🪃',
     description: 'Travels outward to max range, pauses briefly, and returns to the caster, hitting twice.',
     tags: ['RETURNING', 'TWO-WAY', 'POSITIONING'],
-    implemented: false
+    implemented: true
   },
   {
     id: 'elemental-aoe',
@@ -72,7 +72,7 @@ export const SPELLS = [
     icon: '💥',
     description: 'Releases an expanding elemental shockwave centered around the caster.',
     tags: ['NOVA', 'SELF-CENTERED', 'CROWD'],
-    implemented: false
+    implemented: true
   },
   {
     id: 'elemental-beam',

@@ -32,6 +32,8 @@ export const state = {
   projectiles: new Map(),
   aoes: new Map(),
   arcProjectiles: new Map(),
+  bouncingOrbs: new Map(),
+  returningProjectiles: new Map(),
   floatingDamage: new Map(),
   keys: new Set(),
   shotCounters: new Map(),
