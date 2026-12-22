@@ -1,3 +1,5 @@
+import { spawnArcBall } from './spells/arc-elemental-ball.js';
+
 import {
   PEER_SERVER_HOST, ELEMENT_COLORS, ELEMENT_ORDER,
   PLAYER_COLORS, DEFAULT_PLAYER_COLOR,
@@ -89,6 +91,21 @@ export function getWorldState() {
       radius: aoe.radius,
       age: Math.max(0, now - aoe.startTime),
       duration: aoe.duration
+    })),
+    arcProjectiles: Array.from(state.arcProjectiles.values(), (arc) => ({
+      id: arc.id,
+      ownerId: arc.ownerId,
+      element: arc.element,
+      startX: arc.startX,
+      startY: arc.startY,
+      endX: arc.endX,
+      endY: arc.endY,
+      x: arc.x,
+      y: arc.y,
+      z: arc.z,
+      peakHeight: arc.peakHeight,
+      elapsed: arc.elapsed,
+      duration: arc.duration
     })),
     bossHits: Array.from(state.floatingDamage.values(), (hit) => ({
       id: hit.id,
@@ -225,6 +242,12 @@ function handleHostMessage(connection, message) {
     const player = state.players.get(connection.peer);
     if (!Object.hasOwn(ELEMENT_COLORS, message.element)) return;
     if (spawnAoe(player, message.element, message.x, message.y)) broadcastWorldState();
+    return;
+  }
+  if (message.type === 'arc' && state.players.has(connection.peer)) {
+    const player = state.players.get(connection.peer);
+    if (!Object.hasOwn(ELEMENT_COLORS, message.element)) return;
+    if (spawnArcBall(player, message.element, message.x, message.y)) broadcastWorldState();
     return;
   }
   if (message.type === 'ready') send(connection, getWorldState());
@@ -455,6 +478,24 @@ export function startHostOrJoin() {
               proj.life, proj.radius, proj.spiralPhase, proj.spiralRadius, proj.spin].every(Number.isFinite)
             || typeof proj.spiral !== 'boolean' || proj.radius !== PROJECTILE_RADIUS) continue;
           state.projectiles.set(proj.id, proj);
+        }
+      }
+
+       if (Array.isArray(message.arcProjectiles)) {
+        const activeArcIds = new Set();
+        for (const arc of message.arcProjectiles) {
+          if (!arc || typeof arc.id !== 'string' || !Object.hasOwn(ELEMENT_COLORS, arc.element)
+            || ![arc.startX, arc.startY, arc.endX, arc.endY, arc.x, arc.y, arc.z,
+              arc.peakHeight, arc.elapsed, arc.duration].every(Number.isFinite)) continue;
+          activeArcIds.add(arc.id);
+          if (!state.arcProjectiles.has(arc.id)) {
+            state.arcProjectiles.set(arc.id, { ...arc });
+          }
+        }
+        for (const [id, existing] of state.arcProjectiles) {
+          if (!activeArcIds.has(id) && existing.ownerId !== state.myId) {
+            state.arcProjectiles.delete(id);
+          }
         }
       }
 

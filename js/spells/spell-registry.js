@@ -27,7 +27,7 @@ export const SPELLS = [
     icon: '☄️',
     description: 'Follows a parabolic gravity arc, bypassing low cover and exploding on ground impact.',
     tags: ['PARABOLIC', 'GRAVITY', 'COVER-BYPASS'],
-    implemented: false
+    implemented: true
   },
   {
     id: 'elemental-burst',

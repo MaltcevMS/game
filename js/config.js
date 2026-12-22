@@ -21,6 +21,14 @@ export const AOE_RADIUS = 72;
 export const AOE_DURATION_MS = 450;
 export const AOE_COOLDOWN_MS = 600;
 
+export const ARC_SPEED = 460;
+export const ARC_MIN_FLIGHT_SEC = 0.35;
+export const ARC_MAX_FLIGHT_SEC = 1.15;
+export const ARC_MAX_RANGE = 520;
+export const ARC_PEAK_HEIGHT = 115;
+export const ARC_IMPACT_RADIUS = 56;
+export const ARC_COOLDOWN_MS = 500;
+
 export const NETWORK_UPDATE_MS = 50;
 export const WORLD_UPDATE_MS = 100;
 

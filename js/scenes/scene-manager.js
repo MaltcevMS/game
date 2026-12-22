@@ -55,6 +55,7 @@ export function resetPlayersForScene(onResetUi) {
   state.projectiles.clear();
   state.floatingDamage.clear();
   state.aoes.clear();
+  state.arcProjectiles.clear();
   scene.onEnter(now);
 
   const orderedPlayers = Array.from(state.players.values());

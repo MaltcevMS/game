@@ -1,3 +1,4 @@
+import { spawnArcBall, updateArcProjectiles } from './spells/arc-elemental-ball.js';
 import { MOVEMENT_KEYS, NETWORK_UPDATE_MS, WORLD_UPDATE_MS } from './config.js';
 import { state, isPetrified, currentChargeRatio, getPlayerElements, clearPlayerCharge } from './state.js';
 import { getActiveScene, applyScene, resetPlayersForScene, getInitialSceneId } from './scenes/scene-manager.js';
@@ -62,6 +63,33 @@ function stopBeaming() {
   const player = state.players.get(state.myId);
   if (player) player.isBeaming = false;
   sendLocalPlayerState();
+}
+
+function castArcBall() {
+  const now = performance.now();
+  const player = state.players.get(state.myId);
+  if (!player || isPetrified(player, now)) return;
+
+  const targetX = state.mouse.x;
+  const targetY = state.mouse.y;
+
+  if (state.hostConn) {
+    const spawned = spawnArcBall(player, state.selectedElement, targetX, targetY, now);
+    if (spawned) {
+      send(state.hostConn, {
+        type: 'arc',
+        element: state.selectedElement,
+        x: targetX,
+        y: targetY
+      });
+    }
+    return;
+  }
+
+  const spawned = spawnArcBall(player, state.selectedElement, targetX, targetY, now);
+  if (spawned && state.isHost) {
+    broadcastWorldState();
+  }
 }
 
 function castAoe() {
@@ -186,6 +214,9 @@ dom.canvas.addEventListener('pointerdown', (event) => {
   } else if (spellId === 'elemental-aoe') {
     updateMouseWorldCoords(event.clientX, event.clientY);
     castAoe();
+  } else if (spellId === 'arc-elemental-ball') {
+    updateMouseWorldCoords(event.clientX, event.clientY);
+    castArcBall();
   }
 });
 
@@ -245,6 +276,7 @@ function frame(now) {
   updatePlayer(deltaSeconds, now);
   updateProjectiles(deltaSeconds, now);
   updateAoes(now);
+  updateArcProjectiles(deltaSeconds, now);
   updateFloatingDamage(now);
   updateLocalChargeState(now);
   updateLocalBeamState(now);

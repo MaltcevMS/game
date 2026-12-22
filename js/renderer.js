@@ -4,6 +4,7 @@ import { getActiveScene } from './scenes/scene-manager.js';
 import { drawChargeArea, drawProjectiles } from './spells/elemental-ball.js';
 import { drawBeams } from './spells/elemental-beam.js';
 import { drawAoes } from './spells/elemental-aoe.js';
+import { drawArcProjectiles } from './spells/arc-elemental-ball.js';
 
 
 function isMouseOverPlayer(player) {
@@ -114,6 +115,7 @@ export function renderFrame(ctx, canvas, now) {
   drawProjectiles(ctx);
 
   for (const player of state.players.values()) drawPlayer(ctx, player, now);
+  drawArcProjectiles(ctx);
   drawFloatingDamage(ctx, now);
   ctx.restore();
 
