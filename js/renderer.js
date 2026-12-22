@@ -10,6 +10,15 @@ import { drawReturningProjectiles } from './spells/returning-projectile.js';
 import { drawCones } from './spells/elemental-cone.js';
 import { drawWaves } from './spells/elemental-wave.js';
 import { drawShields } from './spells/elemental-shield.js';
+import { drawStorms } from './spells/elemental-storm.js';
+import { drawAuras } from './spells/elemental-aura.js';
+import { drawChargeBeams } from './spells/elemental-charge.js';
+import { drawDrains } from './spells/elemental-drain.js';
+import { drawSelfBuffs } from './spells/self-buffs.js';
+import { drawPendingSwaps } from './spells/elemental-swap.js';
+import { drawGrapples } from './spells/grapple-tether.js';
+import { drawZonesAndTerrain } from './spells/zones-and-terrain.js';
+import { drawStatusOverlays } from './spells/status-effects.js';
 
 function isMouseOverPlayer(player) {
   const half = PLAYER_SIZE / 2 + 6;
@@ -108,6 +117,15 @@ export function renderFrame(ctx, canvas, now) {
   scene.drawFloor(ctx, now);
   drawAoes(ctx, now);
   drawCones(ctx, now);
+  drawZonesAndTerrain(ctx, now);
+  drawStorms(ctx, now);
+  drawAuras(ctx, now);
+  drawSelfBuffs(ctx, now);
+  drawChargeBeams(ctx, now);
+  drawDrains(ctx, now);
+  drawPendingSwaps(ctx);
+  drawGrapples(ctx);
+  drawStatusOverlays(ctx, now);
 
   for (const player of state.players.values()) {
     const chargeRatio = player.id === state.myId

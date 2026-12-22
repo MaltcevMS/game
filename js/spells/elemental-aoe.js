@@ -1,6 +1,7 @@
-import { AOE_RADIUS, AOE_DURATION_MS, AOE_COOLDOWN_MS, ELEMENT_COLORS } from '../config.js';
+import { AOE_RADIUS, AOE_DURATION_MS, AOE_COOLDOWN_MS, ELEMENT_COLORS, PLAYER_HIT_RADIUS } from '../config.js';
 import { state, isPetrified } from '../state.js';
 import { getActiveScene } from '../scenes/scene-manager.js';
+import { dealSpellDamage, applyElementStatus } from './status-effects.js';
 
 export function canCastAoe(player, now = performance.now()) {
   if (!player || isPetrified(player, now)) return false;
@@ -14,7 +15,8 @@ export function spawnAoe(
   y,
   now = performance.now(),
   radius = AOE_RADIUS,
-  duration = AOE_DURATION_MS
+  duration = 3000,
+  persistent = true
 ) {
   if (!player || !Object.hasOwn(ELEMENT_COLORS, element)
     || !Number.isFinite(x) || !Number.isFinite(y)) return false;
@@ -39,47 +41,51 @@ export function spawnAoe(
     y: clampedY,
     radius,
     startTime: now,
-    duration
+    duration,
+    persistent,
+    nextTickAt: now + 650,
+    rootedEntities: new Set()
   });
 
   if (!state.hostConn) {
-    resolveAoeHits(id, element, clampedX, clampedY, radius, now);
+    applyZoneImpact(id, player.id, element, clampedX, clampedY, radius, now, true);
   }
 
   return true;
 }
 
-function resolveAoeHits(aoeId, element, x, y, radius, now) {
+function applyZoneImpact(aoeId, ownerId, element, x, y, radius, now, initialHit, rootedSet = null) {
   const scene = getActiveScene();
 
   for (const target of scene.targets || []) {
     if (Math.hypot(x - target.x, y - target.y) <= radius + target.radius) {
-      scene.onProjectileHitTarget?.(target, { element, x: target.x, y: target.y }, now);
-      const hitId = `${aoeId}:target:${++state.bossHitCount}`;
-      state.floatingDamage.set(hitId, {
-        id: hitId,
-        element,
-        x: target.x,
-        y: target.y,
-        startTime: now,
-        duration: 900
-      });
+      if (initialHit || element === 'fire') {
+        dealSpellDamage(aoeId, element, target.x, target.y, now, 1);
+      }
+      if (element === 'water') applyElementStatus(target, 'water', now, { slowMs: 1200 });
+      if (element === 'earth' && rootedSet && !rootedSet.has(target)) {
+        rootedSet.add(target);
+        applyElementStatus(target, 'earth', now, { stunMs: 1000 });
+      }
     }
   }
 
   const boss = scene.boss;
   if (boss && Math.hypot(x - boss.x, y - boss.y) <= radius + boss.radius) {
-    const blocked = scene.onProjectileHitBoss?.({ element, x: boss.x, y: boss.y }, now);
-    if (!blocked) {
-      const hitId = `${aoeId}:boss:${++state.bossHitCount}`;
-      state.floatingDamage.set(hitId, {
-        id: hitId,
-        element,
-        x: boss.x,
-        y: boss.y,
-        startTime: now,
-        duration: 900
-      });
+    if (initialHit || element === 'fire') {
+      dealSpellDamage(aoeId, element, boss.x, boss.y, now, 1);
+    }
+    if (element === 'water') applyElementStatus(boss, 'water', now, { slowMs: 1200 });
+  }
+
+  for (const other of state.players.values()) {
+    if (other.id === ownerId) continue;
+    if (Math.hypot(x - other.x, y - other.y) <= radius + PLAYER_HIT_RADIUS) {
+      if (element === 'water') applyElementStatus(other, 'water', now, { slowMs: 1200 });
+      if (element === 'earth' && rootedSet && !rootedSet.has(other.id)) {
+        rootedSet.add(other.id);
+        applyElementStatus(other, 'earth', now, { stunMs: 1000 });
+      }
     }
   }
 }
@@ -88,6 +94,11 @@ export function updateAoes(now) {
   for (const [id, aoe] of state.aoes) {
     if (now - aoe.startTime >= aoe.duration) {
       state.aoes.delete(id);
+      continue;
+    }
+    if (aoe.persistent && !state.hostConn && now >= (aoe.nextTickAt || 0)) {
+      aoe.nextTickAt = now + 750;
+      applyZoneImpact(id, aoe.ownerId, aoe.element, aoe.x, aoe.y, aoe.radius, now, false, aoe.rootedEntities);
     }
   }
 }
@@ -95,45 +106,35 @@ export function updateAoes(now) {
 export function drawAoes(ctx, now) {
   for (const aoe of state.aoes.values()) {
     const progress = Math.max(0, Math.min(1, (now - aoe.startTime) / aoe.duration));
-    const easeOut = 1 - (1 - progress) ** 3;
-    const currentRadius = aoe.radius * (0.25 + 0.75 * easeOut);
-    const alpha = 1 - progress;
+    const fade = aoe.persistent ? Math.min(1, (1 - progress) * 4) : (1 - progress);
+    const currentRadius = aoe.persistent
+      ? aoe.radius * Math.min(1, progress * 8 + 0.35)
+      : aoe.radius * (0.25 + 0.75 * (1 - (1 - progress) ** 3));
     const color = ELEMENT_COLORS[aoe.element] || '#f8fafc';
 
     ctx.save();
-    ctx.globalAlpha = 0.24 * alpha;
+    ctx.globalAlpha = (aoe.persistent ? 0.2 : 0.24) * fade;
     ctx.fillStyle = color;
     ctx.beginPath();
     ctx.arc(aoe.x, aoe.y, currentRadius, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.globalAlpha = 0.9 * alpha;
+    ctx.globalAlpha = 0.85 * fade;
     ctx.strokeStyle = color;
-    ctx.lineWidth = 3.5 * (1 - progress * 0.5);
+    ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.arc(aoe.x, aoe.y, currentRadius, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.globalAlpha = 0.75 * alpha;
-    ctx.strokeStyle = '#f8fafc';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(aoe.x, aoe.y, currentRadius * 0.55, 0, Math.PI * 2);
-    ctx.stroke();
-
-    const sparkCount = 8;
-    for (let i = 0; i < sparkCount; i++) {
-      const angle = (Math.PI * 2 * i) / sparkCount + aoe.startTime * 0.002;
-      const innerR = currentRadius * 0.45;
-      const outerR = currentRadius * 0.92;
-      ctx.strokeStyle = color;
+    if (aoe.persistent) {
+      const pulseR = currentRadius * ((now % 900) / 900);
+      ctx.globalAlpha = 0.45 * fade * (1 - (now % 900) / 900);
+      ctx.strokeStyle = '#f8fafc';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(aoe.x + Math.cos(angle) * innerR, aoe.y + Math.sin(angle) * innerR);
-      ctx.lineTo(aoe.x + Math.cos(angle) * outerR, aoe.y + Math.sin(angle) * outerR);
+      ctx.arc(aoe.x, aoe.y, pulseR, 0, Math.PI * 2);
       ctx.stroke();
     }
-
     ctx.restore();
   }
 }
