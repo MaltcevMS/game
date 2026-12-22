@@ -21,7 +21,6 @@ import { releaseChargeBeam, getChargeBeamRatio, updateChargeBeams } from './spel
 import { updateDrain } from './spells/elemental-drain.js';
 import { castBlink } from './spells/elemental-blink.js';
 import { castSwap, updatePendingSwaps } from './spells/elemental-swap.js';
-import { castGrapple, updateGrapples } from './spells/grapple-tether.js';
 import { spawnShield, updateShields } from './spells/elemental-shield.js';
 import { castInfusion, castHaste, updateReflections } from './spells/self-buffs.js';
 import { castHex, castBomb } from './spells/target-debuffs.js';

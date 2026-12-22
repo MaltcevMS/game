@@ -218,15 +218,6 @@ export const SPELLS = [
     tags: ['SWAP', 'TACTICAL', '0.3S-DELAY'],
     implemented: true
   },
-  {
-    id: 'grapple-tether',
-    name: 'Grapple Tether',
-    category: 'Mobility & Displacement',
-    icon: '🪝',
-    description: 'Launches a chain; pulls light enemies to caster, or pulls caster toward terrain/bosses.',
-    tags: ['HOOK', 'GAP-CLOSER', 'PHYSICS'],
-    implemented: true
-  },
 
   // 8. Zones, Traps & Terrain (3)
   {

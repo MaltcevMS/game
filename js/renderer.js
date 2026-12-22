@@ -16,7 +16,6 @@ import { drawChargeBeams } from './spells/elemental-charge.js';
 import { drawDrains } from './spells/elemental-drain.js';
 import { drawSelfBuffs } from './spells/self-buffs.js';
 import { drawPendingSwaps } from './spells/elemental-swap.js';
-import { drawGrapples } from './spells/grapple-tether.js';
 import { drawZonesAndTerrain } from './spells/zones-and-terrain.js';
 import { drawStatusOverlays } from './spells/status-effects.js';
 
