@@ -20,6 +20,26 @@ const ctx = dom.canvas.getContext('2d');
 state.players.set(state.myId, createPlayer(state.myId));
 
 const BUTTON_TO_SLOT = { 0: 'lmb', 1: 'mmb', 2: 'rmb' };
+const SLOT_TO_BUTTON_MASK = { lmb: 1, mmb: 4, rmb: 2 };
+let beamingSlot = null;
+
+function sendLocalPlayerState(now = performance.now()) {
+  const player = state.players.get(state.myId);
+  if (!player || !state.hostConn) return;
+  send(state.hostConn, {
+    type: 'state',
+    name: state.playerName,
+    color: state.playerColor,
+    x: player.x,
+    y: player.y,
+    angle: player.angle,
+    chargeElement: state.selectedElement,
+    isCharging: state.chargeStartedAt !== null,
+    chargeRatio: currentChargeRatio(now),
+    beamElement: state.selectedElement,
+    isBeaming: state.isBeaming
+  });
+}
 
 function updateMouseWorldCoords(clientX, clientY) {
   const bounds = dom.canvas.getBoundingClientRect();
@@ -35,10 +55,12 @@ function updateMouseWorldCoords(clientX, clientY) {
 }
 
 function stopBeaming() {
-  if (!state.isBeaming) return;
+  if (!state.isBeaming && beamingSlot === null) return;
   state.isBeaming = false;
+  beamingSlot = null;
   const player = state.players.get(state.myId);
   if (player) player.isBeaming = false;
+  sendLocalPlayerState();
 }
 
 function finishCharge() {
@@ -126,6 +148,12 @@ dom.canvas.addEventListener('pointerdown', (event) => {
     if (state.isBeaming || state.chargeStartedAt !== null) return;
     updateMouseWorldCoords(event.clientX, event.clientY);
     state.isBeaming = true;
+    beamingSlot = slot;
+    if (player) {
+      player.isBeaming = true;
+      player.beamElement = state.selectedElement;
+    }
+    sendLocalPlayerState();
     if (dom.canvas.setPointerCapture) dom.canvas.setPointerCapture(event.pointerId);
   } else if (spellId === 'elemental-aoe') {
     updateMouseWorldCoords(event.clientX, event.clientY);
@@ -134,7 +162,12 @@ dom.canvas.addEventListener('pointerdown', (event) => {
 
 dom.canvas.addEventListener('mousemove', (event) => updateMouseWorldCoords(event.clientX, event.clientY));
 window.addEventListener('pointermove', (event) => {
-  if (state.chargeStartedAt !== null || state.isBeaming) updateMouseWorldCoords(event.clientX, event.clientY);
+  if (state.chargeStartedAt !== null || state.isBeaming) {
+    updateMouseWorldCoords(event.clientX, event.clientY);
+    if (state.isBeaming && beamingSlot && (event.buttons & SLOT_TO_BUTTON_MASK[beamingSlot]) === 0) {
+      stopBeaming();
+    }
+  }
 });
 window.addEventListener('pointerup', (event) => {
   const slot = BUTTON_TO_SLOT[event.button];
@@ -143,7 +176,10 @@ window.addEventListener('pointerup', (event) => {
   if (spellId === 'elemental-ball') finishCharge();
   if (spellId === 'elemental-beam') stopBeaming();
 });
-window.addEventListener('pointercancel', () => {
+window.addEventListener('pointercancel', (event) => {
+  if (state.isBeaming && beamingSlot && (event.buttons & SLOT_TO_BUTTON_MASK[beamingSlot]) !== 0) {
+    return;
+  }
   finishCharge();
   stopBeaming();
 });
@@ -187,22 +223,7 @@ function frame(now) {
   renderFrame(ctx, dom.canvas, now);
 
   if (now - lastNetworkUpdate >= NETWORK_UPDATE_MS) {
-    const player = state.players.get(state.myId);
-    if (player && state.hostConn) {
-      send(state.hostConn, {
-        type: 'state',
-        name: state.playerName,
-        color: state.playerColor,
-        x: player.x,
-        y: player.y,
-        angle: player.angle,
-        chargeElement: state.selectedElement,
-        isCharging: state.chargeStartedAt !== null,
-        chargeRatio: currentChargeRatio(now),
-        beamElement: state.selectedElement,
-        isBeaming: state.isBeaming
-      });
-    }
+    sendLocalPlayerState(now);
     lastNetworkUpdate = now;
   }
 

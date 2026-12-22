@@ -28,7 +28,7 @@ export const dom = {
   grimoireExpandAllBtn: document.getElementById('grimoireExpandAllBtn'),
   grimoireCollapseAllBtn: document.getElementById('grimoireCollapseAllBtn'),
   grimoireCloseBtn: document.getElementById('grimoireCloseBtn'),
-  grimoireCategories: document.getElementById('grimoireCategories'),
+  grimoireTableBody: document.getElementById('grimoireTableBody'),
   featureExplorer: document.getElementById('featureExplorer'),
   sceneSearch: document.getElementById('sceneSearch'),
   bossesFolder: document.getElementById('bossesFolder'),
@@ -66,6 +66,17 @@ const SLOT_LABELS = {
   mmb: 'Middle Click / Wheel',
   rmb: 'Right Click (RMB)'
 };
+const SVG_ZONES = {
+  lmb: document.getElementById('svgZoneLmb'),
+  mmb: document.getElementById('svgZoneMmb'),
+  rmb: document.getElementById('svgZoneRmb')
+};
+
+function highlightMouseZone(slot) {
+  for (const [key, el] of Object.entries(SVG_ZONES)) {
+    if (el) el.classList.toggle('is-highlighted', key === slot);
+  }
+}
 
 function renderMouseSlots() {
   for (const slotBtn of document.querySelectorAll('.mouse-slot')) {
@@ -76,67 +87,68 @@ function renderMouseSlots() {
     slotBtn.querySelector('[data-slot-name]').textContent = spell.name;
     slotBtn.querySelector('[data-slot-cat]').textContent = spell.category;
   }
+  highlightMouseZone(activeSlot);
 }
 
-function renderGrimoireCategories() {
-  if (!dom.grimoireCategories) return;
+function renderGrimoireTable() {
+  if (!dom.grimoireTableBody) return;
   const currentSpellId = activeSlot ? draftBindings[activeSlot] : null;
-  dom.grimoireCategories.replaceChildren(...SPELL_CATEGORIES.map((category) => {
-    const group = document.createElement('div');
-    group.className = 'grimoire-cat-group';
+  const rows = [];
 
-    const header = document.createElement('button');
-    header.type = 'button';
-    header.className = 'grimoire-cat-header';
-    header.setAttribute('aria-expanded', 'true');
-    header.innerHTML = `<span>${category}</span><span>▾</span>`;
+  for (const category of SPELL_CATEGORIES) {
+    const catRow = document.createElement('tr');
+    catRow.className = 'grimoire-cat-row';
+    catRow.dataset.category = category;
 
-    const list = document.createElement('div');
-    list.className = 'grimoire-spell-list';
+    const catCell = document.createElement('td');
+    catCell.colSpan = 3;
 
-    header.addEventListener('click', () => {
-      const expanded = header.getAttribute('aria-expanded') !== 'true';
-      header.setAttribute('aria-expanded', String(expanded));
-      list.hidden = !expanded;
-    });
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'grimoire-cat-toggle';
+    toggleBtn.setAttribute('aria-expanded', 'true');
+    toggleBtn.innerHTML = `<span class="cat-arrow">▾</span><span>${category}</span>`;
 
-    const spellsInCat = SPELLS.filter((s) => s.category === category);
-    list.replaceChildren(...spellsInCat.map((spell) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'grimoire-spell-btn';
-      btn.setAttribute('aria-selected', String(spell.id === currentSpellId));
-      btn.innerHTML = `
-        <span class="grimoire-spell-icon">${spell.icon}</span>
-        <span class="grimoire-spell-info">
-          <span class="grimoire-spell-name">${spell.name}</span>
-          <span class="grimoire-spell-desc">${spell.description}</span>
-        </span>
+    const spellRows = SPELLS.filter((s) => s.category === category).map((spell) => {
+      const tr = document.createElement('tr');
+      tr.className = 'grimoire-spell-row';
+      tr.dataset.category = category;
+      tr.setAttribute('aria-selected', String(spell.id === currentSpellId));
+      tr.innerHTML = `
+        <td><div class="cell-ability"><span>${spell.icon}</span><span>${spell.name}</span></div></td>
+        <td class="cell-category">${spell.category}</td>
+        <td class="cell-desc">${spell.description}</td>
       `;
-      btn.addEventListener('click', () => {
+      tr.addEventListener('click', () => {
         if (!activeSlot) return;
         draftBindings[activeSlot] = spell.id;
         closeGrimoire();
         renderMouseSlots();
       });
-      return btn;
-    }));
+      return tr;
+    });
 
-    group.append(header, list);
-    return group;
-  }));
+    toggleBtn.addEventListener('click', () => {
+      const expanded = toggleBtn.getAttribute('aria-expanded') !== 'true';
+      toggleBtn.setAttribute('aria-expanded', String(expanded));
+      toggleBtn.querySelector('.cat-arrow').textContent = expanded ? '▾' : '▸';
+      for (const r of spellRows) r.hidden = !expanded;
+    });
+
+    catCell.appendChild(toggleBtn);
+    catRow.appendChild(catCell);
+    rows.push(catRow, ...spellRows);
+  }
+
+  dom.grimoireTableBody.replaceChildren(...rows);
 }
 
 function openGrimoireForSlot(slot) {
-  if (activeSlot === slot && !dom.spellGrimoire.hidden) {
-    closeGrimoire();
-    return;
-  }
   activeSlot = slot;
   dom.grimoireTargetLabel.textContent = `Assign Ability — ${SLOT_LABELS[slot]}`;
   dom.spellGrimoire.hidden = false;
   renderMouseSlots();
-  renderGrimoireCategories();
+  renderGrimoireTable();
 }
 
 function closeGrimoire() {
@@ -146,14 +158,14 @@ function closeGrimoire() {
 }
 
 function setAllGrimoireCategories(expanded) {
-  if (!dom.grimoireCategories) return;
-  for (const group of dom.grimoireCategories.children) {
-    const header = group.querySelector('.grimoire-cat-header');
-    const list = group.querySelector('.grimoire-spell-list');
-    if (header && list) {
-      header.setAttribute('aria-expanded', String(expanded));
-      list.hidden = !expanded;
-    }
+  if (!dom.grimoireTableBody) return;
+  for (const btn of dom.grimoireTableBody.querySelectorAll('.grimoire-cat-toggle')) {
+    btn.setAttribute('aria-expanded', String(expanded));
+    const arrow = btn.querySelector('.cat-arrow');
+    if (arrow) arrow.textContent = expanded ? '▾' : '▸';
+  }
+  for (const row of dom.grimoireTableBody.querySelectorAll('.grimoire-spell-row')) {
+    row.hidden = !expanded;
   }
 }
 
@@ -284,9 +296,15 @@ export function initUiEvents(onHostOrJoin) {
   renderMouseSlots();
 
   for (const slotBtn of document.querySelectorAll('.mouse-slot')) {
-    slotBtn.addEventListener('click', () => openGrimoireForSlot(slotBtn.dataset.slot));
+    const slot = slotBtn.dataset.slot;
+    slotBtn.addEventListener('click', () => openGrimoireForSlot(slot));
+    slotBtn.addEventListener('mouseenter', () => highlightMouseZone(slot));
+    slotBtn.addEventListener('mouseleave', () => highlightMouseZone(activeSlot));
   }
   dom.grimoireCloseBtn?.addEventListener('click', closeGrimoire);
+  dom.spellGrimoire?.addEventListener('click', (e) => {
+    if (e.target === dom.spellGrimoire) closeGrimoire();
+  });
   dom.grimoireExpandAllBtn?.addEventListener('click', () => setAllGrimoireCategories(true));
   dom.grimoireCollapseAllBtn?.addEventListener('click', () => setAllGrimoireCategories(false));
   dom.resetBindingsBtn?.addEventListener('click', () => {
