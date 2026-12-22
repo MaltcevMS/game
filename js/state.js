@@ -30,6 +30,7 @@ export const state = {
   hostConn: null,
   players: new Map(),
   projectiles: new Map(),
+  aoes: new Map(),
   floatingDamage: new Map(),
   keys: new Set(),
   shotCounters: new Map(),

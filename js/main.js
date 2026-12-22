@@ -7,6 +7,7 @@ import {
   updateProjectiles, spawnVolley
 } from './spells/elemental-ball.js';
 import { updateLocalBeamState, updateBeams } from './spells/elemental-beam.js';
+import { spawnAoe, updateAoes } from './spells/elemental-aoe.js';
 import {
   dom, fitArena, setMenuOpen, selectElement, setElementSelectionLocked,
   renderSceneExplorer, setSceneExplorerVisible, setOnSceneSelect, initUiEvents
@@ -61,6 +62,33 @@ function stopBeaming() {
   const player = state.players.get(state.myId);
   if (player) player.isBeaming = false;
   sendLocalPlayerState();
+}
+
+function castAoe() {
+  const now = performance.now();
+  const player = state.players.get(state.myId);
+  if (!player || isPetrified(player, now)) return;
+
+  const targetX = state.mouse.x;
+  const targetY = state.mouse.y;
+
+  if (state.hostConn) {
+    const spawned = spawnAoe(player, state.selectedElement, targetX, targetY, now);
+    if (spawned) {
+      send(state.hostConn, {
+        type: 'aoe',
+        element: state.selectedElement,
+        x: targetX,
+        y: targetY
+      });
+    }
+    return;
+  }
+
+  const spawned = spawnAoe(player, state.selectedElement, targetX, targetY, now);
+  if (spawned && state.isHost) {
+    broadcastWorldState();
+  }
 }
 
 function finishCharge() {
@@ -157,6 +185,7 @@ dom.canvas.addEventListener('pointerdown', (event) => {
     if (dom.canvas.setPointerCapture) dom.canvas.setPointerCapture(event.pointerId);
   } else if (spellId === 'elemental-aoe') {
     updateMouseWorldCoords(event.clientX, event.clientY);
+    castAoe();
   }
 });
 
@@ -215,6 +244,7 @@ function frame(now) {
 
   updatePlayer(deltaSeconds, now);
   updateProjectiles(deltaSeconds, now);
+  updateAoes(now);
   updateFloatingDamage(now);
   updateLocalChargeState(now);
   updateLocalBeamState(now);

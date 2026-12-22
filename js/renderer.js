@@ -3,6 +3,8 @@ import { state, isPetrified, currentChargeRatio } from './state.js';
 import { getActiveScene } from './scenes/scene-manager.js';
 import { drawChargeArea, drawProjectiles } from './spells/elemental-ball.js';
 import { drawBeams } from './spells/elemental-beam.js';
+import { drawAoes } from './spells/elemental-aoe.js';
+
 
 function isMouseOverPlayer(player) {
   const half = PLAYER_SIZE / 2 + 6;
@@ -99,6 +101,7 @@ export function renderFrame(ctx, canvas, now) {
   }
 
   scene.drawFloor(ctx, now);
+  drawAoes(ctx, now);
 
   for (const player of state.players.values()) {
     const chargeRatio = player.id === state.myId

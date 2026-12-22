@@ -1,11 +1,13 @@
 import {
   PEER_SERVER_HOST, ELEMENT_COLORS, ELEMENT_ORDER,
   PLAYER_COLORS, DEFAULT_PLAYER_COLOR,
-  PLAYER_SIZE, PLAYER_HIT_RADIUS, PROJECTILE_RADIUS
+  PLAYER_SIZE, PLAYER_HIT_RADIUS, PROJECTILE_RADIUS, AOE_DURATION_MS
 } from './config.js';
 import { state, isPetrified, getPlayerElements, clearPlayerCharge } from './state.js';
 import { getActiveScene, applyScene, resetPlayersForScene, resolveSceneObstacleCollisions } from './scenes/scene-manager.js';
-import { createPlayer, updateElementCombinations, spawnVolley } from './physics.js';
+import { createPlayer } from './physics.js';
+import { updateElementCombinations, spawnVolley } from './spells/elemental-ball.js';
+import { spawnAoe } from './spells/elemental-aoe.js';
 import {
   dom, setNetworkUiLocked, setStatus, setSceneExplorerCollapsed,
   renderSceneExplorer, setMenuOpen, setElementSelectionLocked
@@ -78,6 +80,16 @@ export function getWorldState() {
       beamElement: p.beamElement
     })),
     projectiles: Array.from(state.projectiles.values(), (proj) => ({ ...proj })),
+    aoes: Array.from(state.aoes.values(), (aoe) => ({
+      id: aoe.id,
+      ownerId: aoe.ownerId,
+      element: aoe.element,
+      x: aoe.x,
+      y: aoe.y,
+      radius: aoe.radius,
+      age: Math.max(0, now - aoe.startTime),
+      duration: aoe.duration
+    })),
     bossHits: Array.from(state.floatingDamage.values(), (hit) => ({
       id: hit.id,
       element: hit.element,
@@ -150,7 +162,6 @@ function watchPeerSignaling(currentPeer) {
     }
   });
 }
-
 function disposePeer() {
   if (peerReconnectTimer !== null) {
     clearTimeout(peerReconnectTimer);
@@ -208,6 +219,12 @@ function handleHostMessage(connection, message) {
     const spawned = spawnVolley(player, getPlayerElements(player), message.angle, player.chargeRatio);
     clearPlayerCharge(player);
     if (spawned) broadcastWorldState();
+    return;
+  }
+  if (message.type === 'aoe' && state.players.has(connection.peer)) {
+    const player = state.players.get(connection.peer);
+    if (!Object.hasOwn(ELEMENT_COLORS, message.element)) return;
+    if (spawnAoe(player, message.element, message.x, message.y)) broadcastWorldState();
     return;
   }
   if (message.type === 'ready') send(connection, getWorldState());
@@ -392,7 +409,7 @@ export function startHostOrJoin() {
             local.petrifiedUntil = now + petrifiedFor;
             local.hitUntil = now + hitFor;
             local.comboElements = comboElements;
-            if (petrifiedFor > 0) {
+            if (petrifiedFor > 50) {
               state.chargeStartedAt = null;
               state.isBeaming = false;
               local.isCharging = false;
@@ -438,6 +455,33 @@ export function startHostOrJoin() {
               proj.life, proj.radius, proj.spiralPhase, proj.spiralRadius, proj.spin].every(Number.isFinite)
             || typeof proj.spiral !== 'boolean' || proj.radius !== PROJECTILE_RADIUS) continue;
           state.projectiles.set(proj.id, proj);
+        }
+      }
+
+      if (Array.isArray(message.aoes)) {
+        const activeAoeIds = new Set();
+        for (const aoe of message.aoes) {
+          if (!aoe || typeof aoe.id !== 'string' || !Object.hasOwn(ELEMENT_COLORS, aoe.element)
+            || ![aoe.x, aoe.y, aoe.radius, aoe.age].every(Number.isFinite)) continue;
+          activeAoeIds.add(aoe.id);
+          if (!state.aoes.has(aoe.id)) {
+            const age = Math.max(0, Math.min(AOE_DURATION_MS, aoe.age));
+            state.aoes.set(aoe.id, {
+              id: aoe.id,
+              ownerId: typeof aoe.ownerId === 'string' ? aoe.ownerId : '',
+              element: aoe.element,
+              x: aoe.x,
+              y: aoe.y,
+              radius: aoe.radius,
+              startTime: now - age,
+              duration: Number.isFinite(aoe.duration) ? aoe.duration : AOE_DURATION_MS
+            });
+          }
+        }
+        for (const [id, existing] of state.aoes) {
+          if (!activeAoeIds.has(id) && existing.ownerId !== state.myId) {
+            state.aoes.delete(id);
+          }
         }
       }
     });

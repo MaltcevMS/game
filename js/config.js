@@ -17,6 +17,10 @@ export const BEAM_WAVE_AMPLITUDE = 7;
 export const BEAM_WAVE_WAVELENGTH = 48;
 export const BEAM_WAVE_SPEED = 14;
 
+export const AOE_RADIUS = 72;
+export const AOE_DURATION_MS = 450;
+export const AOE_COOLDOWN_MS = 600;
+
 export const NETWORK_UPDATE_MS = 50;
 export const WORLD_UPDATE_MS = 100;
 
