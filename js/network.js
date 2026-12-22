@@ -94,10 +94,21 @@ export function broadcastWorldState() {
   for (const conn of clientConns.values()) send(conn, world);
 }
 
-function getHostRoomId() {
-  const custom = dom.joinInput.value.trim().replace(/[^a-zA-Z0-9_-]/g, '');
-  if (custom) return custom;
-  return 'arena-' + Math.random().toString(36).substring(2, 7).toUpperCase();
+function getTargetRoomId() {
+  const sanitized = dom.joinInput.value.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  const roomId = sanitized || 'Arena1';
+  dom.joinInput.value = roomId;
+  localStorage.setItem('ea_room_code', roomId);
+  return roomId;
+}
+
+async function copyRoomCodeToClipboard(code) {
+  try {
+    await navigator.clipboard.writeText(code);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function createPeer(id) {
@@ -223,22 +234,23 @@ function setupHostConnection(connection) {
   connection.on('error', () => setStatus('A player connection encountered an error.'));
 }
 
-export function startHosting() {
+export function startHosting(preferredRoomId) {
   if (typeof Peer === 'undefined') {
     setStatus('Could not load multiplayer. Check your internet connection.');
     return;
   }
+  const roomId = preferredRoomId || getTargetRoomId();
   disposePeer();
   setNetworkUiLocked(true);
-  setStatus('Creating room...');
-  peer = createPeer(getHostRoomId());
+  setStatus(`Creating room "${roomId}"...`);
+  peer = createPeer(roomId);
   hostInitialized = false;
   watchPeerSignaling(peer);
 
-  peer.on('open', (id) => {
+  peer.on('open', async (id) => {
     state.isHost = true;
     if (hostInitialized) {
-      setStatus(`Hosting (${state.players.size} players)`);
+      setStatus(`Hosting "${id}" (${state.players.size} players)`);
       return;
     }
     hostInitialized = true;
@@ -252,12 +264,12 @@ export function startHosting() {
     state.players.set(state.myId, localPlayer);
     state.hasAuthoritativePlayerState = true;
     renderSceneExplorer();
-    dom.roomCodeDisplay.textContent = id;
-    dom.roomCodeDisplay.hidden = false;
-    dom.copyBtn.hidden = false;
-    setStatus(hasTurnCredentials()
-      ? 'Hosting (1 player • TURN relay enabled)'
-      : 'Hosting (1 player • P2P only; enter TURN creds if a friend cannot join)');
+
+    const copied = await copyRoomCodeToClipboard(id);
+    setStatus(
+      `Hosting "${id}"${copied ? ' (Code copied!)' : ''} • ` +
+      (hasTurnCredentials() ? 'TURN relay enabled' : 'P2P only')
+    );
     setMenuOpen(false);
     dom.canvas.focus();
   });
@@ -266,7 +278,7 @@ export function startHosting() {
   peer.on('error', (error) => {
     if (!hostInitialized) {
       setStatus(error.type === 'unavailable-id'
-        ? 'Room code is already in use. Try hosting again.'
+        ? `Room "${roomId}" is unavailable. Try another Join Code.`
         : `Could not create room: ${error.type}`);
       setNetworkUiLocked(false);
       disposePeer();
@@ -276,6 +288,7 @@ export function startHosting() {
     }
   });
 }
+
 function syncBossHits(hits, now) {
   if (!Array.isArray(hits)) return;
   const activeIds = new Set();
@@ -300,20 +313,15 @@ function syncBossHits(hits, now) {
   }
 }
 
-export function startJoining() {
+export function startHostOrJoin() {
   if (typeof Peer === 'undefined') {
     setStatus('Could not load multiplayer. Check your internet connection.');
     return;
   }
-  const roomId = dom.joinInput.value.trim();
-  if (!roomId) {
-    setStatus('Enter a room code to join.');
-    dom.joinInput.focus();
-    return;
-  }
+  const roomId = getTargetRoomId();
   disposePeer();
   setNetworkUiLocked(true);
-  setStatus('Connecting...');
+  setStatus(`Checking room "${roomId}"...`);
   state.hasAuthoritativePlayerState = false;
   peer = createPeer();
   watchPeerSignaling(peer);
@@ -329,7 +337,7 @@ export function startJoining() {
       if (!connection.open) {
         const missingTurn = !hasTurnCredentials();
         setStatus(missingTurn
-          ? 'Direct P2P failed (NAT blocked). Enter TURN username & password and click Join again.'
+          ? 'Direct P2P failed (NAT blocked). Enter TURN Login & Password and try again.'
           : 'Connection timed out. Verify TURN credentials and room code, then try again.');
         setNetworkUiLocked(false);
         disposePeer();
@@ -347,7 +355,8 @@ export function startJoining() {
       localPlayer.color = state.playerColor;
       state.players.set(state.myId, localPlayer);
       send(state.hostConn, { type: 'ready' });
-      setStatus('Joined room');
+      setStatus(`Joined room "${roomId}"`);
+      setMenuOpen(false);
       dom.canvas.focus();
     });
 
@@ -444,15 +453,21 @@ export function startJoining() {
     connection.on('error', (error) => {
       clearTimeout(connectTimeout);
       if (state.hostConn !== connection) return;
-      setStatus(error.type === 'peer-unavailable'
-        ? 'Room host is unavailable. Ask them to host again and share the current code.'
-        : `Could not connect to that room: ${error.type}`);
+      if (error.type === 'peer-unavailable') {
+        startHosting(roomId);
+        return;
+      }
+      setStatus(`Could not connect to that room: ${error.type}`);
       setNetworkUiLocked(false);
       disposePeer();
     });
   });
 
   peer.on('error', (error) => {
+    if (error.type === 'peer-unavailable') {
+      startHosting(roomId);
+      return;
+    }
     setStatus(`Connection error: ${error.type}`);
     if (error.type === 'network' || error.type === 'socket-error') return;
     setNetworkUiLocked(false);

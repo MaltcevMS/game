@@ -7,17 +7,20 @@ export const dom = {
   arenaStage: document.getElementById('arenaStage'),
   playerNameInput: document.getElementById('playerNameInput'),
   playerColorPicker: document.getElementById('playerColorPicker'),
-  hostBtn: document.getElementById('hostBtn'),
-  joinBtn: document.getElementById('joinBtn'),
+  hostOrJoinBtn: document.getElementById('hostOrJoinBtn'),
   joinInput: document.getElementById('joinInput'),
   turnUserInput: document.getElementById('turnUserInput'),
   turnPassInput: document.getElementById('turnPassInput'),
-  roomCodeDisplay: document.getElementById('roomCodeDisplay'),
-  copyBtn: document.getElementById('copyBtn'),
   statusEl: document.getElementById('status'),
   menuBtn: document.getElementById('menuBtn'),
   menuOverlay: document.getElementById('gameMenu'),
   closeMenuBtn: document.getElementById('closeMenuBtn'),
+  tabConnectionBtn: document.getElementById('tabConnectionBtn'),
+  tabSettingsBtn: document.getElementById('tabSettingsBtn'),
+  panelConnection: document.getElementById('panelConnection'),
+  panelSettings: document.getElementById('panelSettings'),
+  settingsOkBtn: document.getElementById('settingsOkBtn'),
+  settingsCancelBtn: document.getElementById('settingsCancelBtn'),
   featureExplorer: document.getElementById('featureExplorer'),
   sceneSearch: document.getElementById('sceneSearch'),
   bossesFolder: document.getElementById('bossesFolder'),
@@ -38,15 +41,22 @@ export function setOnSceneSelect(cb) {
 }
 
 export function setNetworkUiLocked(locked) {
-  dom.hostBtn.disabled = locked;
-  dom.joinBtn.disabled = locked;
-  dom.joinInput.disabled = locked;
+  if (dom.hostOrJoinBtn) dom.hostOrJoinBtn.disabled = locked;
+  if (dom.joinInput) dom.joinInput.disabled = locked;
   if (dom.turnUserInput) dom.turnUserInput.disabled = locked;
   if (dom.turnPassInput) dom.turnPassInput.disabled = locked;
 }
 
 export function setStatus(message) {
-  dom.statusEl.textContent = message;
+  if (dom.statusEl) dom.statusEl.textContent = message;
+}
+
+export function setActiveMenuTab(tabName) {
+  const isSettings = tabName === 'settings';
+  dom.tabConnectionBtn.setAttribute('aria-selected', String(!isSettings));
+  dom.tabSettingsBtn.setAttribute('aria-selected', String(isSettings));
+  dom.panelConnection.hidden = isSettings;
+  dom.panelSettings.hidden = !isSettings;
 }
 
 export function fitArena() {
@@ -100,6 +110,8 @@ export function setMenuOpen(open) {
   dom.menuBtn.setAttribute('aria-expanded', String(open));
   if (open) {
     state.keys.clear();
+    const isConnected = state.isHost || Boolean(state.hostConn && state.hostConn.open);
+    setActiveMenuTab(isConnected ? 'settings' : 'connection');
     dom.closeMenuBtn.focus();
   } else {
     dom.canvas.focus();
@@ -156,15 +168,21 @@ function initPlayerProfileUi() {
   }
 }
 
-export function initUiEvents(onHost, onJoin) {
+export function initUiEvents(onHostOrJoin) {
   initPlayerProfileUi();
-  dom.hostBtn.addEventListener('click', onHost);
-  dom.joinBtn.addEventListener('click', onJoin);
+
+  dom.tabConnectionBtn.addEventListener('click', () => setActiveMenuTab('connection'));
+  dom.tabSettingsBtn.addEventListener('click', () => setActiveMenuTab('settings'));
+  dom.settingsOkBtn.addEventListener('click', () => setMenuOpen(false));
+  dom.settingsCancelBtn.addEventListener('click', () => setMenuOpen(false));
+
+  dom.hostOrJoinBtn.addEventListener('click', onHostOrJoin);
   dom.menuBtn.addEventListener('click', () => setMenuOpen(!state.menuOpen));
   dom.closeMenuBtn.addEventListener('click', () => setMenuOpen(false));
   dom.sceneSearch.addEventListener('input', renderSceneExplorer);
 
-  dom.joinInput.value = localStorage.getItem('ea_room_code') || '';
+  const savedCode = localStorage.getItem('ea_room_code');
+  dom.joinInput.value = savedCode && savedCode.trim() ? savedCode.trim() : 'Arena1';
   dom.joinInput.addEventListener('input', () => {
     localStorage.setItem('ea_room_code', dom.joinInput.value.trim());
   });
@@ -201,15 +219,6 @@ export function initUiEvents(onHost, onJoin) {
     btn.addEventListener('click', () => selectElement(el));
   }
   dom.joinInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !dom.joinBtn.disabled) onJoin();
-  });
-  dom.copyBtn.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(dom.roomCodeDisplay.textContent);
-      dom.copyBtn.textContent = 'Copied!';
-      setTimeout(() => { dom.copyBtn.textContent = 'Copy'; }, 1200);
-    } catch {
-      setStatus('Copy failed. Select and copy the room code.');
-    }
+    if (e.key === 'Enter' && !dom.hostOrJoinBtn.disabled) onHostOrJoin();
   });
 }

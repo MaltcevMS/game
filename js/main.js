@@ -9,7 +9,7 @@ import {
   dom, fitArena, setMenuOpen, selectElement, setElementSelectionLocked,
   renderSceneExplorer, setSceneExplorerVisible, setOnSceneSelect, initUiEvents
 } from './ui.js';
-import { send, changeScene, broadcastWorldState, startHosting, startJoining } from './network.js';
+import { send, changeScene, broadcastWorldState, startHostOrJoin } from './network.js';
 import { renderFrame } from './renderer.js';
 
 applyScene(getInitialSceneId());
@@ -138,7 +138,7 @@ window.addEventListener('resize', fitArena);
 window.addEventListener('popstate', () => changeScene(getInitialSceneId()));
 
 setOnSceneSelect(changeScene);
-initUiEvents(startHosting, startJoining);
+initUiEvents(startHostOrJoin);
 resetPlayersForScene(() => {
   stopBeaming();
   setElementSelectionLocked(false);
