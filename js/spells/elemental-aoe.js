@@ -7,7 +7,15 @@ export function canCastAoe(player, now = performance.now()) {
   return now - (player.lastAoeAt ?? -Infinity) >= AOE_COOLDOWN_MS;
 }
 
-export function spawnAoe(player, element, x, y, now = performance.now()) {
+export function spawnAoe(
+  player,
+  element,
+  x,
+  y,
+  now = performance.now(),
+  radius = AOE_RADIUS,
+  duration = AOE_DURATION_MS
+) {
   if (!player || !Object.hasOwn(ELEMENT_COLORS, element)
     || !Number.isFinite(x) || !Number.isFinite(y)) return false;
   if (!canCastAoe(player, now)) return false;
@@ -29,13 +37,13 @@ export function spawnAoe(player, element, x, y, now = performance.now()) {
     element,
     x: clampedX,
     y: clampedY,
-    radius: AOE_RADIUS,
+    radius,
     startTime: now,
-    duration: AOE_DURATION_MS
+    duration
   });
 
   if (!state.hostConn) {
-    resolveAoeHits(id, element, clampedX, clampedY, AOE_RADIUS, now);
+    resolveAoeHits(id, element, clampedX, clampedY, radius, now);
   }
 
   return true;
@@ -93,14 +101,12 @@ export function drawAoes(ctx, now) {
     const color = ELEMENT_COLORS[aoe.element] || '#f8fafc';
 
     ctx.save();
-    // Outer expanding blast fill
     ctx.globalAlpha = 0.24 * alpha;
     ctx.fillStyle = color;
     ctx.beginPath();
     ctx.arc(aoe.x, aoe.y, currentRadius, 0, Math.PI * 2);
     ctx.fill();
 
-    // Crisp outer shockwave ring
     ctx.globalAlpha = 0.9 * alpha;
     ctx.strokeStyle = color;
     ctx.lineWidth = 3.5 * (1 - progress * 0.5);
@@ -108,7 +114,6 @@ export function drawAoes(ctx, now) {
     ctx.arc(aoe.x, aoe.y, currentRadius, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Inner bright core pulse
     ctx.globalAlpha = 0.75 * alpha;
     ctx.strokeStyle = '#f8fafc';
     ctx.lineWidth = 2;
@@ -116,7 +121,6 @@ export function drawAoes(ctx, now) {
     ctx.arc(aoe.x, aoe.y, currentRadius * 0.55, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Radial sparks
     const sparkCount = 8;
     for (let i = 0; i < sparkCount; i++) {
       const angle = (Math.PI * 2 * i) / sparkCount + aoe.startTime * 0.002;

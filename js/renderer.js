@@ -7,6 +7,9 @@ import { drawAoes } from './spells/elemental-aoe.js';
 import { drawArcProjectiles } from './spells/arc-elemental-ball.js';
 import { drawBouncingOrbs } from './spells/bouncing-elemental-orb.js';
 import { drawReturningProjectiles } from './spells/returning-projectile.js';
+import { drawCones } from './spells/elemental-cone.js';
+import { drawWaves } from './spells/elemental-wave.js';
+import { drawShields } from './spells/elemental-shield.js';
 
 function isMouseOverPlayer(player) {
   const half = PLAYER_SIZE / 2 + 6;
@@ -104,6 +107,7 @@ export function renderFrame(ctx, canvas, now) {
 
   scene.drawFloor(ctx, now);
   drawAoes(ctx, now);
+  drawCones(ctx, now);
 
   for (const player of state.players.values()) {
     const chargeRatio = player.id === state.myId
@@ -116,8 +120,10 @@ export function renderFrame(ctx, canvas, now) {
   drawProjectiles(ctx);
   drawBouncingOrbs(ctx);
   drawReturningProjectiles(ctx, now);
+  drawWaves(ctx);
 
   for (const player of state.players.values()) drawPlayer(ctx, player, now);
+  drawShields(ctx, now);
   drawArcProjectiles(ctx);
   drawFloatingDamage(ctx, now);
   ctx.restore();

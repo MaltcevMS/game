@@ -47,6 +47,27 @@ export const NOVA_RADIUS = 145;
 export const NOVA_DURATION_MS = 500;
 export const NOVA_COOLDOWN_MS = 850;
 
+export const CONE_RANGE = 175;
+export const CONE_HALF_ANGLE = 0.55;
+export const CONE_DURATION_MS = 320;
+export const CONE_COOLDOWN_MS = 500;
+
+export const WAVE_SPEED = 460;
+export const WAVE_HALF_WIDTH = 68;
+export const WAVE_LIFETIME = 1.1;
+export const WAVE_COOLDOWN_MS = 650;
+
+export const BLINK_MAX_RANGE = 230;
+export const BLINK_COOLDOWN_MS = 1100;
+
+export const SWAP_MAX_RANGE = 360;
+export const SWAP_COOLDOWN_MS = 1400;
+
+export const SHIELD_RADIUS = 46;
+export const SHIELD_HALF_ANGLE = 0.85;
+export const SHIELD_DURATION_MS = 2200;
+export const SHIELD_COOLDOWN_MS = 1400;
+
 export const NETWORK_UPDATE_MS = 50;
 export const WORLD_UPDATE_MS = 100;
 

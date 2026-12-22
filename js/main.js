@@ -13,6 +13,11 @@ import { spawnBurst } from './spells/elemental-burst.js';
 import { spawnBouncingOrb, updateBouncingOrbs } from './spells/bouncing-elemental-orb.js';
 import { spawnReturningProjectile, updateReturningProjectiles } from './spells/returning-projectile.js';
 import { spawnNova } from './spells/elemental-nova.js';
+import { spawnCone, updateCones } from './spells/elemental-cone.js';
+import { spawnWave, updateWaves } from './spells/elemental-wave.js';
+import { castBlink } from './spells/elemental-blink.js';
+import { castSwap } from './spells/elemental-swap.js';
+import { spawnShield, updateShields } from './spells/elemental-shield.js';
 import {
   dom, fitArena, setMenuOpen, selectElement, setElementSelectionLocked,
   renderSceneExplorer, setSceneExplorerVisible, setOnSceneSelect, initUiEvents
@@ -91,6 +96,10 @@ function castInstantSpell(spellId) {
     if (spellId === 'elemental-aoe') spawnAoe(player, state.selectedElement, targetX, targetY, now);
     else if (spellId === 'arc-elemental-ball') spawnArcBall(player, state.selectedElement, targetX, targetY, now);
     else if (spellId === 'elemental-nova') spawnNova(player, state.selectedElement, now);
+    else if (spellId === 'elemental-cone') spawnCone(player, state.selectedElement, angle, now);
+    else if (spellId === 'elemental-blink') castBlink(player, state.selectedElement, targetX, targetY, now);
+    else if (spellId === 'elemental-swap') castSwap(player, state.selectedElement, targetX, targetY, now);
+    else if (spellId === 'elemental-shield') spawnShield(player, state.selectedElement, now);
     return;
   }
 
@@ -101,6 +110,11 @@ function castInstantSpell(spellId) {
   else if (spellId === 'bouncing-elemental-orb') spawned = spawnBouncingOrb(player, state.selectedElement, angle, now);
   else if (spellId === 'returning-projectile') spawned = spawnReturningProjectile(player, state.selectedElement, angle, now);
   else if (spellId === 'elemental-nova') spawned = spawnNova(player, state.selectedElement, now);
+  else if (spellId === 'elemental-cone') spawned = spawnCone(player, state.selectedElement, angle, now);
+  else if (spellId === 'elemental-wave') spawned = spawnWave(player, state.selectedElement, angle, now);
+  else if (spellId === 'elemental-blink') spawned = castBlink(player, state.selectedElement, targetX, targetY, now);
+  else if (spellId === 'elemental-swap') spawned = castSwap(player, state.selectedElement, targetX, targetY, now);
+  else if (spellId === 'elemental-shield') spawned = spawnShield(player, state.selectedElement, now);
 
   if (spawned && state.isHost) broadcastWorldState();
 }
@@ -142,7 +156,6 @@ function finishCharge() {
   spawnVolley(player, getPlayerElements(player), player.angle, chargeRatio);
   clearPlayerCharge(player);
 }
-
 window.addEventListener('contextmenu', (event) => {
   event.preventDefault();
 });
@@ -261,6 +274,9 @@ function frame(now) {
   updateArcProjectiles(deltaSeconds, now);
   updateBouncingOrbs(deltaSeconds, now);
   updateReturningProjectiles(deltaSeconds, now);
+  updateWaves(deltaSeconds, now);
+  updateCones(now);
+  updateShields(now);
   updateAoes(now);
   updateFloatingDamage(now);
   updateLocalChargeState(now);

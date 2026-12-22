@@ -1,7 +1,10 @@
 export const SPELL_CATEGORIES = [
   { id: 'Projectiles', label: 'PROJECTILES', icon: '🔮' },
   { id: 'Targeted AoE', label: 'TARGETED AOE', icon: '💥' },
-  { id: 'Beams & Channeled', label: 'BEAMS & CHANNELED', icon: '🔦' }
+  { id: 'Beams & Channeled', label: 'BEAMS & CHANNELED', icon: '🔦' },
+  { id: 'Cones & Waves', label: 'CONES & WAVES', icon: '🌊' },
+  { id: 'Mobility & Dash', label: 'MOBILITY & TELEPORT', icon: '⚡' },
+  { id: 'Barriers & Wards', label: 'BARRIERS & WARDS', icon: '🛡️' }
 ];
 
 export const DEFAULT_BINDINGS = {
@@ -81,6 +84,51 @@ export const SPELLS = [
     icon: '🔦',
     description: 'Channels a continuous elemental ray that merges when crossing allied beams.',
     tags: ['CHANNELED', 'CONTINUOUS', 'SYNERGY'],
+    implemented: true
+  },
+  {
+    id: 'elemental-cone',
+    name: 'Elemental Cone',
+    category: 'Cones & Waves',
+    icon: '🌬️',
+    description: 'Blasts a wide short-range elemental fan in front of the caster, hitting all targets inside.',
+    tags: ['CONE', 'CLOSE-RANGE', 'CLEAVE'],
+    implemented: true
+  },
+  {
+    id: 'elemental-wave',
+    name: 'Elemental Wave',
+    category: 'Cones & Waves',
+    icon: '🌊',
+    description: 'Sends a wide, piercing crescent shockwave surging forward across the arena.',
+    tags: ['PIERCING', 'WAVE', 'CROWD'],
+    implemented: true
+  },
+  {
+    id: 'elemental-blink',
+    name: 'Elemental Blink',
+    category: 'Mobility & Dash',
+    icon: '✨',
+    description: 'Instantly teleports toward the cursor, bypassing obstacles with an elemental flash.',
+    tags: ['TELEPORT', 'INSTANT', 'EVASION'],
+    implemented: true
+  },
+  {
+    id: 'elemental-swap',
+    name: 'Elemental Swap',
+    category: 'Mobility & Dash',
+    icon: '🔄',
+    description: 'Swaps positions instantly with a targeted player, dummy, or boss within range.',
+    tags: ['SWAP', 'TELEPORT', 'REPOSITION'],
+    implemented: true
+  },
+  {
+    id: 'elemental-shield',
+    name: 'Elemental Shield',
+    category: 'Barriers & Wards',
+    icon: '🛡️',
+    description: 'Projects a directional elemental arc barrier that blocks incoming projectiles.',
+    tags: ['DEFENSE', 'BLOCK', 'BARRIER'],
     implemented: true
   }
 ];
