@@ -12,7 +12,6 @@ import { spawnWave } from '../spells/elemental-wave.js';
 import { releaseChargeBeam } from '../spells/elemental-charge.js';
 import { castBlink } from '../spells/elemental-blink.js';
 import { castSwap } from '../spells/elemental-swap.js';
-import { castGrapple } from '../spells/grapple-tether.js';
 import { spawnShield } from '../spells/elemental-shield.js';
 import { castInfusion, castHaste } from '../spells/self-buffs.js';
 import { castHex, castBomb } from '../spells/target-debuffs.js';
@@ -34,7 +33,6 @@ export function castSpellOnHost(player, message) {
     case 'elemental-charge': return releaseChargeBeam(player, message.element, message.angle, message.ratio ?? 1);
     case 'elemental-blink': return castBlink(player, message.element, message.x, message.y);
     case 'elemental-swap': return castSwap(player, message.element, message.x, message.y);
-    case 'grapple-tether': return castGrapple(player, message.element, message.angle);
     case 'elemental-shield': return spawnShield(player, message.element);
     case 'elemental-infusion': return castInfusion(player, message.element);
     case 'elemental-haste': return castHaste(player, message.element);
