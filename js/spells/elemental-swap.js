@@ -24,7 +24,45 @@ function findSwapCandidate(caster, targetX, targetY) {
   for (const c of candidates) {
     if (Math.hypot(c.entity.x - caster.x, c.entity.y - caster.y) > SWAP_MAX_RANGE) continue;
     const clickDist = Math.hypot(c.entity.x - targetX, c.entity.y - targetY);
-    if (clickDist = swap.executeAt) {
+    if (c.radius + bestClickDist >= clickDist) {
+      bestClickDist = clickDist - c.radius;
+      best = c.entity;
+    }
+  }
+  return best;
+}
+
+export function castSwap(player, element, targetX, targetY, now = performance.now()) {
+  if (!player || !Object.hasOwn(ELEMENT_COLORS, element)
+    || !Number.isFinite(targetX) || !Number.isFinite(targetY)) return false;
+  if (!canCastSwap(player, now)) return false;
+
+  const targetEntity = findSwapCandidate(player, targetX, targetY);
+  if (!targetEntity) return false;
+
+  player.lastSwapAt = now;
+  player.angle = Math.atan2(targetEntity.y - player.y, targetEntity.x - player.x);
+
+  const id = `swap:${player.id}:${++state.bossHitCount}`;
+  state.pendingSwaps.set(id, {
+    id,
+    ownerId: player.id,
+    element,
+    target: targetEntity,
+    executeAt: now + SWAP_DELAY_MS
+  });
+  return true;
+}
+
+export function updatePendingSwaps(now) {
+  for (const [id, swap] of state.pendingSwaps) {
+    const caster = state.players.get(swap.ownerId);
+    const target = swap.target;
+    if (!caster || !target) {
+      state.pendingSwaps.delete(id);
+      continue;
+    }
+    if (now >= swap.executeAt) {
       state.pendingSwaps.delete(id);
       const oldPlayerX = caster.x;
       const oldPlayerY = caster.y;
