@@ -1,6 +1,7 @@
 import { PLAYER_COLORS, DEFAULT_PLAYER_COLOR } from './config.js';
 import { state } from './state.js';
 import { SCENES } from './scenes/scene-manager.js';
+import { SPELL_CATEGORIES, SPELLS, DEFAULT_BINDINGS, getSpellById } from './spells/spell-registry.js';
 
 export const dom = {
   canvas: document.getElementById('gameCanvas'),
@@ -21,6 +22,13 @@ export const dom = {
   panelSettings: document.getElementById('panelSettings'),
   settingsOkBtn: document.getElementById('settingsOkBtn'),
   settingsCancelBtn: document.getElementById('settingsCancelBtn'),
+  resetBindingsBtn: document.getElementById('resetBindingsBtn'),
+  spellGrimoire: document.getElementById('spellGrimoire'),
+  grimoireTargetLabel: document.getElementById('grimoireTargetLabel'),
+  grimoireExpandAllBtn: document.getElementById('grimoireExpandAllBtn'),
+  grimoireCollapseAllBtn: document.getElementById('grimoireCollapseAllBtn'),
+  grimoireCloseBtn: document.getElementById('grimoireCloseBtn'),
+  grimoireCategories: document.getElementById('grimoireCategories'),
   featureExplorer: document.getElementById('featureExplorer'),
   sceneSearch: document.getElementById('sceneSearch'),
   bossesFolder: document.getElementById('bossesFolder'),
@@ -51,12 +59,114 @@ export function setStatus(message) {
   if (dom.statusEl) dom.statusEl.textContent = message;
 }
 
+let draftBindings = { ...state.spellBindings };
+let activeSlot = null;
+const SLOT_LABELS = {
+  lmb: 'Left Click (LMB)',
+  mmb: 'Middle Click / Wheel',
+  rmb: 'Right Click (RMB)'
+};
+
+function renderMouseSlots() {
+  for (const slotBtn of document.querySelectorAll('.mouse-slot')) {
+    const slot = slotBtn.dataset.slot;
+    const spell = getSpellById(draftBindings[slot]);
+    slotBtn.setAttribute('aria-expanded', String(activeSlot === slot));
+    slotBtn.querySelector('[data-slot-icon]').textContent = spell.icon;
+    slotBtn.querySelector('[data-slot-name]').textContent = spell.name;
+    slotBtn.querySelector('[data-slot-cat]').textContent = spell.category;
+  }
+}
+
+function renderGrimoireCategories() {
+  if (!dom.grimoireCategories) return;
+  const currentSpellId = activeSlot ? draftBindings[activeSlot] : null;
+  dom.grimoireCategories.replaceChildren(...SPELL_CATEGORIES.map((category) => {
+    const group = document.createElement('div');
+    group.className = 'grimoire-cat-group';
+
+    const header = document.createElement('button');
+    header.type = 'button';
+    header.className = 'grimoire-cat-header';
+    header.setAttribute('aria-expanded', 'true');
+    header.innerHTML = `<span>${category}</span><span>▾</span>`;
+
+    const list = document.createElement('div');
+    list.className = 'grimoire-spell-list';
+
+    header.addEventListener('click', () => {
+      const expanded = header.getAttribute('aria-expanded') !== 'true';
+      header.setAttribute('aria-expanded', String(expanded));
+      list.hidden = !expanded;
+    });
+
+    const spellsInCat = SPELLS.filter((s) => s.category === category);
+    list.replaceChildren(...spellsInCat.map((spell) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'grimoire-spell-btn';
+      btn.setAttribute('aria-selected', String(spell.id === currentSpellId));
+      btn.innerHTML = `
+        <span class="grimoire-spell-icon">${spell.icon}</span>
+        <span class="grimoire-spell-info">
+          <span class="grimoire-spell-name">${spell.name}</span>
+          <span class="grimoire-spell-desc">${spell.description}</span>
+        </span>
+      `;
+      btn.addEventListener('click', () => {
+        if (!activeSlot) return;
+        draftBindings[activeSlot] = spell.id;
+        closeGrimoire();
+        renderMouseSlots();
+      });
+      return btn;
+    }));
+
+    group.append(header, list);
+    return group;
+  }));
+}
+
+function openGrimoireForSlot(slot) {
+  if (activeSlot === slot && !dom.spellGrimoire.hidden) {
+    closeGrimoire();
+    return;
+  }
+  activeSlot = slot;
+  dom.grimoireTargetLabel.textContent = `Assign Ability — ${SLOT_LABELS[slot]}`;
+  dom.spellGrimoire.hidden = false;
+  renderMouseSlots();
+  renderGrimoireCategories();
+}
+
+function closeGrimoire() {
+  activeSlot = null;
+  if (dom.spellGrimoire) dom.spellGrimoire.hidden = true;
+  renderMouseSlots();
+}
+
+function setAllGrimoireCategories(expanded) {
+  if (!dom.grimoireCategories) return;
+  for (const group of dom.grimoireCategories.children) {
+    const header = group.querySelector('.grimoire-cat-header');
+    const list = group.querySelector('.grimoire-spell-list');
+    if (header && list) {
+      header.setAttribute('aria-expanded', String(expanded));
+      list.hidden = !expanded;
+    }
+  }
+}
+
 export function setActiveMenuTab(tabName) {
   const isSettings = tabName === 'settings';
   dom.tabConnectionBtn.setAttribute('aria-selected', String(!isSettings));
   dom.tabSettingsBtn.setAttribute('aria-selected', String(isSettings));
   dom.panelConnection.hidden = isSettings;
   dom.panelSettings.hidden = !isSettings;
+  if (isSettings) {
+    draftBindings = { ...state.spellBindings };
+    closeGrimoire();
+  }
 }
 
 export function fitArena() {
@@ -114,6 +224,7 @@ export function setMenuOpen(open) {
     setActiveMenuTab(isConnected ? 'settings' : 'connection');
     dom.closeMenuBtn.focus();
   } else {
+    closeGrimoire();
     dom.canvas.focus();
   }
 }
@@ -170,11 +281,30 @@ function initPlayerProfileUi() {
 
 export function initUiEvents(onHostOrJoin) {
   initPlayerProfileUi();
+  renderMouseSlots();
+
+  for (const slotBtn of document.querySelectorAll('.mouse-slot')) {
+    slotBtn.addEventListener('click', () => openGrimoireForSlot(slotBtn.dataset.slot));
+  }
+  dom.grimoireCloseBtn?.addEventListener('click', closeGrimoire);
+  dom.grimoireExpandAllBtn?.addEventListener('click', () => setAllGrimoireCategories(true));
+  dom.grimoireCollapseAllBtn?.addEventListener('click', () => setAllGrimoireCategories(false));
+  dom.resetBindingsBtn?.addEventListener('click', () => {
+    draftBindings = { ...DEFAULT_BINDINGS };
+    closeGrimoire();
+  });
 
   dom.tabConnectionBtn.addEventListener('click', () => setActiveMenuTab('connection'));
   dom.tabSettingsBtn.addEventListener('click', () => setActiveMenuTab('settings'));
-  dom.settingsOkBtn.addEventListener('click', () => setMenuOpen(false));
-  dom.settingsCancelBtn.addEventListener('click', () => setMenuOpen(false));
+  dom.settingsOkBtn.addEventListener('click', () => {
+    state.spellBindings = { ...draftBindings };
+    localStorage.setItem('ea_spell_bindings', JSON.stringify(state.spellBindings));
+    setMenuOpen(false);
+  });
+  dom.settingsCancelBtn.addEventListener('click', () => {
+    draftBindings = { ...state.spellBindings };
+    setMenuOpen(false);
+  });
 
   dom.hostOrJoinBtn.addEventListener('click', onHostOrJoin);
   dom.menuBtn.addEventListener('click', () => setMenuOpen(!state.menuOpen));

@@ -1,4 +1,18 @@
 import { CANVAS_WIDTH, CANVAS_HEIGHT, ELEMENT_COLORS, ELEMENT_ORDER, DEFAULT_PLAYER_COLOR } from './config.js';
+import { DEFAULT_BINDINGS, SPELL_MAP } from './spells/spell-registry.js';
+
+function loadSavedBindings() {
+  try {
+    const raw = JSON.parse(localStorage.getItem('ea_spell_bindings') || '{}');
+    return {
+      lmb: SPELL_MAP.has(raw.lmb) ? raw.lmb : DEFAULT_BINDINGS.lmb,
+      mmb: SPELL_MAP.has(raw.mmb) ? raw.mmb : DEFAULT_BINDINGS.mmb,
+      rmb: SPELL_MAP.has(raw.rmb) ? raw.rmb : DEFAULT_BINDINGS.rmb
+    };
+  } catch {
+    return { ...DEFAULT_BINDINGS };
+  }
+}
 
 export const state = {
   myId: 'local',
@@ -6,6 +20,7 @@ export const state = {
   selectedElement: 'fire',
   playerName: localStorage.getItem('ea_player_name') || '',
   playerColor: localStorage.getItem('ea_player_color') || DEFAULT_PLAYER_COLOR,
+  spellBindings: loadSavedBindings(),
   menuOpen: true,
   chargeStartedAt: null,
   isBeaming: false,

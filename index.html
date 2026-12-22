@@ -85,10 +85,55 @@
       </div>
     </div>
 
-    <!-- Settings Tab -->
+<!-- Settings Tab -->
     <div id="panelSettings" class="menu-tab-panel" role="tabpanel" aria-labelledby="tabSettingsBtn" hidden>
-      <div class="menu-card settings-placeholder">
-        <p>Settings will appear here.</p>
+      <div class="menu-card settings-card">
+        <div class="binding-header">
+          <div>
+            <h2 class="binding-title">Combat Input Binding</h2>
+            <p class="binding-subtitle">Click any mouse button slot to open the Spell Grimoire and assign an ability.</p>
+          </div>
+          <button id="resetBindingsBtn" class="secondary small-btn" type="button">Reset Defaults</button>
+        </div>
+
+        <div class="mouse-slots" role="group" aria-label="Mouse button spell slots">
+          <button type="button" class="mouse-slot" data-slot="lmb" aria-expanded="false">
+            <span class="slot-input">Left Click (LMB)</span>
+            <span class="slot-icon" data-slot-icon>🔮</span>
+            <span class="slot-name" data-slot-name>Elemental Ball</span>
+            <span class="slot-cat" data-slot-cat>Projectiles</span>
+            <span class="slot-chevron">⌄</span>
+          </button>
+
+          <button type="button" class="mouse-slot" data-slot="mmb" aria-expanded="false">
+            <span class="slot-input">Middle Click / Wheel</span>
+            <span class="slot-icon" data-slot-icon>🌠</span>
+            <span class="slot-name" data-slot-name>Elemental AOE</span>
+            <span class="slot-cat" data-slot-cat>Targeted AoE</span>
+            <span class="slot-chevron">⌄</span>
+          </button>
+
+          <button type="button" class="mouse-slot" data-slot="rmb" aria-expanded="false">
+            <span class="slot-input">Right Click (RMB)</span>
+            <span class="slot-icon" data-slot-icon>🔦</span>
+            <span class="slot-name" data-slot-name>Elemental Beam</span>
+            <span class="slot-cat" data-slot-cat>Beams &amp; Channeled</span>
+            <span class="slot-chevron">⌄</span>
+          </button>
+        </div>
+
+        <!-- Spell Grimoire Picker -->
+        <div id="spellGrimoire" class="grimoire-panel" hidden>
+          <div class="grimoire-topbar">
+            <span id="grimoireTargetLabel" class="grimoire-title">Assign Ability</span>
+            <div class="grimoire-controls">
+              <button id="grimoireExpandAllBtn" class="secondary tiny-btn" type="button">Expand All</button>
+              <button id="grimoireCollapseAllBtn" class="secondary tiny-btn" type="button">Collapse All</button>
+              <button id="grimoireCloseBtn" class="secondary tiny-btn" type="button" aria-label="Close Grimoire">✕</button>
+            </div>
+          </div>
+          <div id="grimoireCategories" class="grimoire-categories"></div>
+        </div>
       </div>
 
       <div class="menu-actions">

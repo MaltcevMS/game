@@ -1,10 +1,12 @@
 import { MOVEMENT_KEYS, NETWORK_UPDATE_MS, WORLD_UPDATE_MS } from './config.js';
 import { state, isPetrified, currentChargeRatio, getPlayerElements, clearPlayerCharge } from './state.js';
 import { getActiveScene, applyScene, resetPlayersForScene, getInitialSceneId } from './scenes/scene-manager.js';
+import { createPlayer, updatePlayer, updateFloatingDamage } from './physics.js';
 import {
-  createPlayer, updatePlayer, updateProjectiles,
-  updateLocalChargeState, updateElementCombinations, updateBeams, spawnVolley
-} from './physics.js';
+  updateLocalChargeState, updateElementCombinations,
+  updateProjectiles, spawnVolley
+} from './spells/elemental-ball.js';
+import { updateLocalBeamState, updateBeams } from './spells/elemental-beam.js';
 import {
   dom, fitArena, setMenuOpen, selectElement, setElementSelectionLocked,
   renderSceneExplorer, setSceneExplorerVisible, setOnSceneSelect, initUiEvents
@@ -16,6 +18,8 @@ applyScene(getInitialSceneId());
 
 const ctx = dom.canvas.getContext('2d');
 state.players.set(state.myId, createPlayer(state.myId));
+
+const BUTTON_TO_SLOT = { 0: 'lmb', 1: 'mmb', 2: 'rmb' };
 
 function updateMouseWorldCoords(clientX, clientY) {
   const bounds = dom.canvas.getBoundingClientRect();
@@ -107,18 +111,24 @@ dom.canvas.addEventListener('pointerdown', (event) => {
   const player = state.players.get(state.myId);
   if (player && isPetrified(player, performance.now())) return;
 
-  if (event.button === 0) {
+  const slot = BUTTON_TO_SLOT[event.button];
+  if (!slot) return;
+  event.preventDefault();
+  const spellId = state.spellBindings[slot];
+
+  if (spellId === 'elemental-ball') {
     if (state.chargeStartedAt !== null || state.isBeaming) return;
     updateMouseWorldCoords(event.clientX, event.clientY);
     state.chargeStartedAt = performance.now();
     setElementSelectionLocked(true);
     if (dom.canvas.setPointerCapture) dom.canvas.setPointerCapture(event.pointerId);
-  } else if (event.button === 2) {
-    event.preventDefault();
+  } else if (spellId === 'elemental-beam') {
     if (state.isBeaming || state.chargeStartedAt !== null) return;
     updateMouseWorldCoords(event.clientX, event.clientY);
     state.isBeaming = true;
     if (dom.canvas.setPointerCapture) dom.canvas.setPointerCapture(event.pointerId);
+  } else if (spellId === 'elemental-aoe') {
+    updateMouseWorldCoords(event.clientX, event.clientY);
   }
 });
 
@@ -127,8 +137,11 @@ window.addEventListener('pointermove', (event) => {
   if (state.chargeStartedAt !== null || state.isBeaming) updateMouseWorldCoords(event.clientX, event.clientY);
 });
 window.addEventListener('pointerup', (event) => {
-  if (event.button === 0) finishCharge();
-  if (event.button === 2) stopBeaming();
+  const slot = BUTTON_TO_SLOT[event.button];
+  if (!slot) return;
+  const spellId = state.spellBindings[slot];
+  if (spellId === 'elemental-ball') finishCharge();
+  if (spellId === 'elemental-beam') stopBeaming();
 });
 window.addEventListener('pointercancel', () => {
   finishCharge();
@@ -166,7 +179,9 @@ function frame(now) {
 
   updatePlayer(deltaSeconds, now);
   updateProjectiles(deltaSeconds, now);
+  updateFloatingDamage(now);
   updateLocalChargeState(now);
+  updateLocalBeamState(now);
   if (state.isHost) updateElementCombinations();
   updateBeams(now);
   renderFrame(ctx, dom.canvas, now);

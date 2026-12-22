@@ -1,11 +1,8 @@
-import {
-  PLAYER_SIZE, PROJECTILE_RADIUS, MAX_CHARGE_RADIUS,
-  BEAM_WAVE_AMPLITUDE, BEAM_WAVE_WAVELENGTH, BEAM_WAVE_SPEED,
-  ELEMENT_COLORS, DEFAULT_PLAYER_COLOR
-} from './config.js';
-import { state, isPetrified, currentChargeRatio, getPlayerElements } from './state.js';
+import { PLAYER_SIZE, ELEMENT_COLORS, DEFAULT_PLAYER_COLOR } from './config.js';
+import { state, isPetrified, currentChargeRatio } from './state.js';
 import { getActiveScene } from './scenes/scene-manager.js';
-import { computeBeams } from './physics.js';
+import { drawChargeArea, drawProjectiles } from './spells/elemental-ball.js';
+import { drawBeams } from './spells/elemental-beam.js';
 
 function isMouseOverPlayer(player) {
   const half = PLAYER_SIZE / 2 + 6;
@@ -74,115 +71,6 @@ function drawPlayer(ctx, player, now) {
   if (isMouseOverPlayer(player)) drawHoverNameplate(ctx, player);
 }
 
-function drawChargeArea(ctx, player, chargeRatio) {
-  const elements = getPlayerElements(player);
-  const radius = PROJECTILE_RADIUS + (MAX_CHARGE_RADIUS - PROJECTILE_RADIUS) * chargeRatio;
-  const sliceSize = (Math.PI * 2) / elements.length;
-
-  ctx.save();
-  for (let i = 0; i < elements.length; i++) {
-    const startAngle = -Math.PI / 2 + sliceSize * i;
-    const endAngle = startAngle + sliceSize;
-    ctx.globalAlpha = 0.2;
-    ctx.fillStyle = ELEMENT_COLORS[elements[i]];
-    ctx.beginPath();
-    ctx.moveTo(player.x, player.y);
-    ctx.arc(player.x, player.y, radius, startAngle, endAngle);
-    ctx.closePath();
-    ctx.fill();
-
-    if (elements.length > 1) {
-      ctx.globalAlpha = 0.8;
-      ctx.strokeStyle = ELEMENT_COLORS[elements[i]];
-      ctx.lineWidth = 2;
-      ctx.stroke();
-    }
-  }
-  ctx.globalAlpha = 0.9;
-  ctx.strokeStyle = elements.length > 1 ? '#f8fafc' : ELEMENT_COLORS[elements[0]];
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.arc(player.x, player.y, radius, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.restore();
-}
-
-function drawBeams(ctx, now) {
-  const { segments, junctions } = computeBeams(now);
-  const timePhase = (now / 1000) * BEAM_WAVE_SPEED;
-
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-
-  for (const seg of segments) {
-    const length = Math.hypot(seg.endX - seg.startX, seg.endY - seg.startY);
-    if (length < 2) continue;
-
-    const perpX = -seg.dy;
-    const perpY = seg.dx;
-    const steps = Math.max(8, Math.ceil(length / 6));
-    const isMerged = seg.elements.length > 1;
-    const amplitude = isMerged ? BEAM_WAVE_AMPLITUDE * 1.35 : BEAM_WAVE_AMPLITUDE;
-
-    seg.elements.forEach((element, idx) => {
-      const phaseOffset = (Math.PI * 2 * idx) / seg.elements.length;
-      const color = ELEMENT_COLORS[element];
-
-      ctx.beginPath();
-      for (let s = 0; s <= steps; s++) {
-        const dist = (length * s) / steps;
-        const envelope = Math.min(1, dist / 18, (length - dist) / 10);
-        const wave = Math.sin((dist / BEAM_WAVE_WAVELENGTH) * Math.PI * 2 - timePhase + phaseOffset)
-          * amplitude * Math.max(0, envelope);
-        const px = seg.startX + seg.dx * dist + perpX * wave;
-        const py = seg.startY + seg.dy * dist + perpY * wave;
-        if (s === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-
-      ctx.strokeStyle = color;
-      ctx.globalAlpha = 0.28;
-      ctx.lineWidth = isMerged ? 11 : 9;
-      ctx.stroke();
-
-      ctx.globalAlpha = 0.95;
-      ctx.lineWidth = isMerged ? 4.5 : 3.5;
-      ctx.stroke();
-    });
-
-    if (seg.hitBoss || seg.hitTarget) {
-      ctx.globalAlpha = 0.85;
-      ctx.fillStyle = seg.elements.length > 1 ? '#f8fafc' : ELEMENT_COLORS[seg.elements[0]];
-      ctx.beginPath();
-      ctx.arc(seg.endX, seg.endY, 6 + Math.sin(now / 40) * 2, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  for (const junction of junctions) {
-    const sparkCount = 8;
-    const pulse = 10 + Math.sin(now / 35) * 3;
-    ctx.globalAlpha = 0.9;
-    for (let i = 0; i < sparkCount; i++) {
-      const angle = (Math.PI * 2 * i) / sparkCount + now / 180;
-      const color = ELEMENT_COLORS[junction.elements[i % junction.elements.length]];
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(junction.x + Math.cos(angle) * 4, junction.y + Math.sin(angle) * 4);
-      ctx.lineTo(junction.x + Math.cos(angle) * pulse, junction.y + Math.sin(angle) * pulse);
-      ctx.stroke();
-    }
-    ctx.fillStyle = '#f8fafc';
-    ctx.beginPath();
-    ctx.arc(junction.x, junction.y, 4.5, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  ctx.restore();
-}
-
 function drawFloatingDamage(ctx, now) {
   for (const hit of state.floatingDamage.values()) {
     const progress = Math.max(0, Math.min(1, (now - hit.startTime) / hit.duration));
@@ -220,13 +108,7 @@ export function renderFrame(ctx, canvas, now) {
   }
 
   drawBeams(ctx, now);
-
-  for (const proj of state.projectiles.values()) {
-    ctx.fillStyle = ELEMENT_COLORS[proj.element];
-    ctx.beginPath();
-    ctx.arc(proj.x, proj.y, proj.radius, 0, Math.PI * 2);
-    ctx.fill();
-  }
+  drawProjectiles(ctx);
 
   for (const player of state.players.values()) drawPlayer(ctx, player, now);
   drawFloatingDamage(ctx, now);
