@@ -6,7 +6,7 @@ import { drawBeams } from './spells/elemental-beam.js';
 import { drawAoes } from './spells/elemental-aoe.js';
 import { drawStorms } from './spells/elemental-storm.js';
 import { drawAuras } from './spells/elemental-aura.js';
-import { drawArcProjectiles } from './spells/arc-elemental-ball.js';
+import { drawArcProjectiles, drawArcTrajectory } from './spells/arc-elemental-ball.js';
 import { drawBouncingOrbs } from './spells/bouncing-elemental-orb.js';
 import { drawReturningProjectiles } from './spells/returning-projectile.js';
 import { drawCones } from './spells/elemental-cone.js';
@@ -113,10 +113,7 @@ function drawElementFlash(ctx, canvas, now) {
     return;
   }
 
-  const alpha = elapsed <= 300
-    ? 0.70
-    : 0.70 * Math.max(0, 1 - (elapsed - 300) / 500);
-
+  const alpha = elapsed <= 300 ? 0.70 : 0.70 * Math.max(0, 1 - (elapsed - 300) / 500);
   const color = ELEMENT_COLORS[flash.element] || '#f8fafc';
   const cx = canvas.width / 2;
   const cy = canvas.height / 2;
@@ -127,7 +124,6 @@ function drawElementFlash(ctx, canvas, now) {
   ctx.beginPath();
   ctx.arc(cx, cy, 48, 0, Math.PI * 2);
   ctx.fill();
-
   ctx.strokeStyle = '#f8fafc';
   ctx.lineWidth = 3;
   ctx.stroke();
@@ -160,6 +156,12 @@ export function renderFrame(ctx, canvas, now) {
       ? currentChargeRatio(now)
       : player.isCharging ? player.chargeRatio : 0;
     if (chargeRatio > 0) drawChargeArea(ctx, player, chargeRatio);
+
+    if (player.id === state.myId && state.isAimingArc) {
+      drawArcTrajectory(ctx, player.x, player.y, state.mouse.x, state.mouse.y, state.arcCurve);
+    } else if (player.id !== state.myId && player.isAimingArc) {
+      drawArcTrajectory(ctx, player.x, player.y, player.arcTargetX, player.arcTargetY, player.arcCurve);
+    }
   }
 
   drawBeams(ctx, now);

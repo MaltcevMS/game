@@ -9,7 +9,7 @@ import {
 import { updateLocalBeamState, updateBeams } from './spells/elemental-beam.js';
 import { spawnAoe, updateAoes } from './spells/elemental-aoe.js';
 import { spawnStorm, updateStorms } from './spells/elemental-storm.js';
-import { spawnArcBall, updateArcProjectiles } from './spells/arc-elemental-ball.js';
+import { spawnArcBall, updateArcProjectiles, stepArcCurve } from './spells/arc-elemental-ball.js';
 import { spawnBurst } from './spells/elemental-burst.js';
 import { spawnBouncingOrb, updateBouncingOrbs } from './spells/bouncing-elemental-orb.js';
 import { spawnReturningProjectile, updateReturningProjectiles } from './spells/returning-projectile.js';
@@ -56,6 +56,10 @@ function sendLocalPlayerState(now = performance.now()) {
     chargeElement: state.selectedElement,
     isCharging: state.chargeStartedAt !== null,
     chargeRatio: currentChargeRatio(now),
+    isAimingArc: state.isAimingArc,
+    arcTargetX: state.mouse.x,
+    arcTargetY: state.mouse.y,
+    arcCurve: state.arcCurve,
     beamElement: state.selectedElement,
     isBeaming: state.isBeaming,
     isDraining: state.isDraining,
@@ -96,6 +100,35 @@ function stopHeldChannels() {
   sendLocalPlayerState();
 }
 
+function finishArcAim() {
+  if (!state.isAimingArc) return;
+  state.isAimingArc = false;
+  const player = state.players.get(state.myId);
+  if (player) player.isAimingArc = false;
+  sendLocalPlayerState();
+
+  const now = performance.now();
+  if (!player || isPetrified(player, now)) return;
+
+  const targetX = state.mouse.x;
+  const targetY = state.mouse.y;
+  const angle = Math.atan2(targetY - player.y, targetX - player.x);
+  player.angle = angle;
+
+  if (state.hostConn) {
+    send(state.hostConn, {
+      type: 'cast-spell',
+      spellId: 'arc-elemental-ball',
+      element: state.selectedElement,
+      x: targetX,
+      y: targetY,
+      curve: state.arcCurve,
+      angle
+    });
+  }
+  const spawned = spawnArcBall(player, state.selectedElement, targetX, targetY, state.arcCurve, now);
+  if (spawned && state.isHost) broadcastWorldState();
+}
 function finishChargeBeam() {
   if (state.chargeBeamStartedAt === null) return;
   const ratio = getChargeBeamRatio(state.chargeBeamStartedAt);
@@ -144,7 +177,6 @@ function castInstantSpell(spellId) {
   let spawned = false;
   if (spellId === 'elemental-aoe') spawned = spawnAoe(player, state.selectedElement, targetX, targetY, now);
   else if (spellId === 'elemental-storm') spawned = spawnStorm(player, state.selectedElement, targetX, targetY, now);
-  else if (spellId === 'arc-elemental-ball') spawned = spawnArcBall(player, state.selectedElement, targetX, targetY, now);
   else if (spellId === 'elemental-burst') spawned = spawnBurst(player, state.selectedElement, angle, now);
   else if (spellId === 'bouncing-elemental-orb') spawned = spawnBouncingOrb(player, state.selectedElement, angle, now);
   else if (spellId === 'returning-projectile') spawned = spawnReturningProjectile(player, state.selectedElement, angle, now);
@@ -203,23 +235,30 @@ function finishCharge() {
   spawnVolley(player, getPlayerElements(player), player.angle, chargeRatio);
   clearPlayerCharge(player);
 }
-window.addEventListener('contextmenu', (event) => {
-  event.preventDefault();
-});
+
+window.addEventListener('contextmenu', (event) => event.preventDefault());
 
 window.addEventListener('wheel', (event) => {
   if (state.menuOpen || event.deltaY === 0) return;
   event.preventDefault();
+  if (state.isAimingArc) {
+    state.arcCurve = stepArcCurve(state.arcCurve, event.deltaY);
+    localStorage.setItem('ea_arc_curve', String(state.arcCurve));
+    const player = state.players.get(state.myId);
+    if (player) player.arcCurve = state.arcCurve;
+    sendLocalPlayerState();
+    return;
+  }
   const dir = event.deltaY > 0 ? 1 : -1;
   const idx = ELEMENT_ORDER.indexOf(state.selectedElement);
   const next = ELEMENT_ORDER[(idx + dir + ELEMENT_ORDER.length) % ELEMENT_ORDER.length];
   selectElement(next);
 }, { passive: false });
-
 window.addEventListener('keydown', (event) => {
   if (event.code === 'Escape') {
     event.preventDefault();
     stopHeldChannels();
+    state.isAimingArc = false;
     setMenuOpen(!state.menuOpen);
     return;
   }
@@ -239,6 +278,7 @@ window.addEventListener('blur', () => {
   state.keys.clear();
   finishCharge();
   finishChargeBeam();
+  finishArcAim();
   stopHeldChannels();
 });
 
@@ -253,9 +293,21 @@ dom.canvas.addEventListener('pointerdown', (event) => {
   setLastUsedSlot(slot);
 
   const spellId = state.spellBindings[slot];
-  const isBusy = state.chargeStartedAt !== null || state.chargeBeamStartedAt !== null || heldChannelSlot !== null;
+  const isBusy = state.chargeStartedAt !== null || state.chargeBeamStartedAt !== null || heldChannelSlot !== null || state.isAimingArc;
 
-  if (spellId === 'elemental-ball') {
+  if (spellId === 'arc-elemental-ball') {
+    if (isBusy) return;
+    updateMouseWorldCoords(event.clientX, event.clientY);
+    state.isAimingArc = true;
+    if (player) {
+      player.isAimingArc = true;
+      player.arcTargetX = state.mouse.x;
+      player.arcTargetY = state.mouse.y;
+      player.arcCurve = state.arcCurve;
+    }
+    sendLocalPlayerState();
+    if (dom.canvas.setPointerCapture) dom.canvas.setPointerCapture(event.pointerId);
+  } else if (spellId === 'elemental-ball') {
     if (isBusy) return;
     updateMouseWorldCoords(event.clientX, event.clientY);
     state.chargeStartedAt = performance.now();
@@ -291,25 +343,23 @@ dom.canvas.addEventListener('pointerdown', (event) => {
 
 dom.canvas.addEventListener('mousemove', (event) => updateMouseWorldCoords(event.clientX, event.clientY));
 window.addEventListener('pointermove', (event) => {
-  if (state.chargeStartedAt !== null || state.chargeBeamStartedAt !== null || heldChannelSlot !== null) {
+  if (state.chargeStartedAt !== null || state.chargeBeamStartedAt !== null || heldChannelSlot !== null || state.isAimingArc) {
     updateMouseWorldCoords(event.clientX, event.clientY);
-    if (heldChannelSlot && (event.buttons & SLOT_TO_BUTTON_MASK[heldChannelSlot]) === 0) {
-      stopHeldChannels();
-    }
+    if (heldChannelSlot && (event.buttons & SLOT_TO_BUTTON_MASK[heldChannelSlot]) === 0) stopHeldChannels();
   }
 });
 window.addEventListener('pointerup', (event) => {
   const slot = BUTTON_TO_SLOT[event.button];
   if (!slot) return;
   const spellId = state.spellBindings[slot];
+  if (spellId === 'arc-elemental-ball') finishArcAim();
   if (spellId === 'elemental-ball') finishCharge();
   if (spellId === 'elemental-charge') finishChargeBeam();
   if (slot === heldChannelSlot) stopHeldChannels();
 });
 window.addEventListener('pointercancel', (event) => {
-  if (heldChannelSlot && (event.buttons & SLOT_TO_BUTTON_MASK[heldChannelSlot]) !== 0) {
-    return;
-  }
+  if (heldChannelSlot && (event.buttons & SLOT_TO_BUTTON_MASK[heldChannelSlot]) !== 0) return;
+  finishArcAim();
   finishCharge();
   finishChargeBeam();
   stopHeldChannels();
@@ -320,6 +370,7 @@ window.addEventListener('popstate', () => changeScene(getInitialSceneId()));
 setOnSceneSelect(changeScene);
 initUiEvents(startHostOrJoin);
 resetPlayersForScene(() => {
+  state.isAimingArc = false;
   stopHeldChannels();
   setElementSelectionLocked(false);
 });
@@ -340,6 +391,7 @@ function frame(now) {
     getActiveScene().update(now, () => {
       state.chargeStartedAt = null;
       state.chargeBeamStartedAt = null;
+      state.isAimingArc = false;
       stopHeldChannels();
       setElementSelectionLocked(false);
     });

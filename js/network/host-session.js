@@ -3,6 +3,7 @@ import { state, isPetrified, getPlayerElements, clearPlayerCharge } from '../sta
 import { getActiveScene, applyScene, resetPlayersForScene, resolveSceneObstacleCollisions } from '../scenes/scene-manager.js';
 import { createPlayer } from '../physics.js';
 import { updateElementCombinations, spawnVolley } from '../spells/elemental-ball.js';
+import { ARC_CURVE_DEFAULT, normalizeArcCurve } from '../spells/arc-elemental-ball.js';
 import { castSpellOnHost } from './spell-dispatch.js';
 import { getWorldState } from './world-sync.js';
 import { send } from './peer-manager.js';
@@ -39,12 +40,19 @@ function acceptPlayerState(playerId, message) {
   if (PLAYER_COLORS.includes(message.color)) player.color = message.color;
   if (player.petrifiedUntil > performance.now()) {
     player.isBeaming = false;
+    player.isAimingArc = false;
     return;
   }
   if (Object.hasOwn(ELEMENT_COLORS, message.chargeElement)) player.chargeElement = message.chargeElement;
   if (typeof message.isCharging === 'boolean') player.isCharging = message.isCharging;
   if (Number.isFinite(message.chargeRatio)) player.chargeRatio = Math.max(0, Math.min(1, message.chargeRatio));
   if (!player.isCharging) player.chargeRatio = 0;
+
+  player.isAimingArc = message.isAimingArc === true;
+  if (Number.isFinite(message.arcTargetX)) player.arcTargetX = message.arcTargetX;
+  if (Number.isFinite(message.arcTargetY)) player.arcTargetY = message.arcTargetY;
+  player.arcCurve = Number.isFinite(message.arcCurve) ? normalizeArcCurve(message.arcCurve) : ARC_CURVE_DEFAULT;
+
   if (Object.hasOwn(ELEMENT_COLORS, message.beamElement)) player.beamElement = message.beamElement;
   if (typeof message.isBeaming === 'boolean') player.isBeaming = message.isBeaming;
   player.angle = message.angle;

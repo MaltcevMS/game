@@ -4,6 +4,7 @@ import {
 } from '../config.js';
 import { state, getPlayerElements } from '../state.js';
 import { getActiveScene, applyScene } from '../scenes/scene-manager.js';
+import { ARC_CURVE_DEFAULT, normalizeArcCurve } from '../spells/arc-elemental-ball.js';
 import { renderSceneExplorer, setElementSelectionLocked } from '../ui.js';
 
 export function getWorldState() {
@@ -17,6 +18,10 @@ export function getWorldState() {
       petrifiedFor: Math.max(0, p.petrifiedUntil - now),
       hitFor: Math.max(0, p.hitUntil - now),
       chargeElement: p.chargeElement, isCharging: p.isCharging, chargeRatio: p.chargeRatio,
+      isAimingArc: p.id === state.myId ? state.isAimingArc : p.isAimingArc === true,
+      arcTargetX: p.id === state.myId ? state.mouse.x : p.arcTargetX,
+      arcTargetY: p.id === state.myId ? state.mouse.y : p.arcTargetY,
+      arcCurve: p.id === state.myId ? state.arcCurve : (p.arcCurve ?? ARC_CURVE_DEFAULT),
       comboElements: getPlayerElements(p), isBeaming: p.isBeaming, beamElement: p.beamElement
     })),
     projectiles: Array.from(state.projectiles.values(), (proj) => ({ ...proj })),
@@ -24,7 +29,11 @@ export function getWorldState() {
       id: aoe.id, ownerId: aoe.ownerId, element: aoe.element, x: aoe.x, y: aoe.y,
       radius: aoe.radius, age: Math.max(0, now - aoe.startTime), duration: aoe.duration
     })),
-    arcProjectiles: Array.from(state.arcProjectiles.values(), (arc) => ({ ...arc })),
+    arcProjectiles: Array.from(state.arcProjectiles.values(), (arc) => ({
+      id: arc.id, ownerId: arc.ownerId, element: arc.element,
+      startX: arc.startX, startY: arc.startY, targetX: arc.targetX, targetY: arc.targetY,
+      curve: arc.curve, x: arc.x, y: arc.y, elapsed: arc.elapsed, duration: arc.duration
+    })),
     bouncingOrbs: Array.from(state.bouncingOrbs.values(), (orb) => ({
       id: orb.id, ownerId: orb.ownerId, element: orb.element, x: orb.x, y: orb.y,
       vx: orb.vx, vy: orb.vy, radius: orb.radius, bouncesLeft: orb.bouncesLeft, life: orb.life
@@ -77,6 +86,7 @@ export function applyWorldState(message) {
   if (sceneChanged) {
     renderSceneExplorer();
     state.chargeStartedAt = null;
+    state.isAimingArc = false;
     state.isBeaming = false;
     setElementSelectionLocked(false);
   }
@@ -103,9 +113,11 @@ export function applyWorldState(message) {
         local.comboElements = comboElements;
         if (petrifiedFor > 50) {
           state.chargeStartedAt = null;
+          state.isAimingArc = false;
           state.isBeaming = false;
           local.isCharging = false;
           local.chargeRatio = 0;
+          local.isAimingArc = false;
           local.isBeaming = false;
           setElementSelectionLocked(false);
         }
@@ -122,6 +134,10 @@ export function applyWorldState(message) {
       chargeElement: Object.hasOwn(ELEMENT_COLORS, remote.chargeElement) ? remote.chargeElement : 'fire',
       isCharging: remote.isCharging === true,
       chargeRatio: Number.isFinite(remote.chargeRatio) ? Math.max(0, Math.min(1, remote.chargeRatio)) : 0,
+      isAimingArc: remote.isAimingArc === true,
+      arcTargetX: Number.isFinite(remote.arcTargetX) ? remote.arcTargetX : remote.x,
+      arcTargetY: Number.isFinite(remote.arcTargetY) ? remote.arcTargetY : remote.y,
+      arcCurve: Number.isFinite(remote.arcCurve) ? normalizeArcCurve(remote.arcCurve) : ARC_CURVE_DEFAULT,
       comboElements,
       isBeaming: remote.isBeaming === true,
       beamElement: Object.hasOwn(ELEMENT_COLORS, remote.beamElement) ? remote.beamElement : 'fire'
@@ -166,7 +182,9 @@ export function applyWorldState(message) {
     for (const arc of message.arcProjectiles) {
       if (!arc || typeof arc.id !== 'string' || !Object.hasOwn(ELEMENT_COLORS, arc.element)) continue;
       activeIds.add(arc.id);
-      if (!state.arcProjectiles.has(arc.id)) state.arcProjectiles.set(arc.id, { ...arc });
+      if (!state.arcProjectiles.has(arc.id)) {
+        state.arcProjectiles.set(arc.id, { ...arc, trail: [{ x: arc.x, y: arc.y }] });
+      }
     }
     for (const [id, existing] of state.arcProjectiles) {
       if (!activeIds.has(id) && existing.ownerId !== state.myId) state.arcProjectiles.delete(id);

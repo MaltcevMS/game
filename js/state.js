@@ -1,5 +1,6 @@
 import { CANVAS_WIDTH, CANVAS_HEIGHT, ELEMENT_COLORS, ELEMENT_ORDER, DEFAULT_PLAYER_COLOR } from './config.js';
 import { DEFAULT_BINDINGS, SPELL_MAP } from './spells/spell-registry.js';
+import { ARC_CURVE_DEFAULT, normalizeArcCurve } from './spells/arc-elemental-ball.js';
 
 function loadSavedBindings() {
   try {
@@ -14,6 +15,11 @@ function loadSavedBindings() {
   }
 }
 
+function loadSavedArcCurve() {
+  const parsed = Number(localStorage.getItem('ea_arc_curve'));
+  return Number.isFinite(parsed) && parsed !== 0 ? normalizeArcCurve(parsed) : ARC_CURVE_DEFAULT;
+}
+
 export const state = {
   myId: 'local',
   activeSceneId: 'arena',
@@ -26,6 +32,8 @@ export const state = {
   menuOpen: true,
   chargeStartedAt: null,
   chargeBeamStartedAt: null,
+  isAimingArc: false,
+  arcCurve: loadSavedArcCurve(),
   isBeaming: false,
   isDraining: false,
   isReflecting: false,
