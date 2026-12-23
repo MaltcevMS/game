@@ -32,7 +32,8 @@ export function getWorldState() {
     arcProjectiles: Array.from(state.arcProjectiles.values(), (arc) => ({
       id: arc.id, ownerId: arc.ownerId, element: arc.element,
       startX: arc.startX, startY: arc.startY, targetX: arc.targetX, targetY: arc.targetY,
-      curve: arc.curve, x: arc.x, y: arc.y, elapsed: arc.elapsed, duration: arc.duration
+      curve: arc.curve, x: arc.x, y: arc.y, elapsed: arc.elapsed, duration: arc.duration,
+      canSplit: arc.canSplit === true
     })),
     bouncingOrbs: Array.from(state.bouncingOrbs.values(), (orb) => ({
       id: orb.id, ownerId: orb.ownerId, element: orb.element, x: orb.x, y: orb.y,
@@ -78,7 +79,6 @@ function syncBossHits(hits, now) {
     if (!activeIds.has(id)) state.floatingDamage.delete(id);
   }
 }
-
 export function applyWorldState(message) {
   if (!message || message.type !== 'world' || !Array.isArray(message.players)) return;
   const sceneChanged = typeof message.sceneId === 'string'
@@ -179,6 +179,7 @@ export function applyWorldState(message) {
 
   if (Array.isArray(message.arcProjectiles)) {
     const activeIds = new Set();
+    const hasSplitChildren = message.arcProjectiles.some((a) => a && a.canSplit === false);
     for (const arc of message.arcProjectiles) {
       if (!arc || typeof arc.id !== 'string' || !Object.hasOwn(ELEMENT_COLORS, arc.element)) continue;
       activeIds.add(arc.id);
@@ -187,7 +188,9 @@ export function applyWorldState(message) {
       }
     }
     for (const [id, existing] of state.arcProjectiles) {
-      if (!activeIds.has(id) && existing.ownerId !== state.myId) state.arcProjectiles.delete(id);
+      if (!activeIds.has(id) && (existing.ownerId !== state.myId || hasSplitChildren)) {
+        state.arcProjectiles.delete(id);
+      }
     }
   }
 
