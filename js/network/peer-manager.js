@@ -11,8 +11,7 @@ export function hasTurnCredentials() {
 
 export function getIceServers() {
   const servers = [
-    { urls: 'stun:https://google.com' },
-    { urls: 'stun:https://google.com' }
+    { urls: 'stun:stun.relay.metered.ca:80' }
   ];
   const username = dom.turnUserInput?.value.trim();
   const credential = dom.turnPassInput?.value.trim();
