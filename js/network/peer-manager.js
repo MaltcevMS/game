@@ -39,13 +39,13 @@ export function reconnectPeerSignaling() {
       setStatus(`Signaling reconnect failed: ${error.message}`);
       reconnectPeerSignaling();
     }
-  }, 1000);
+  }, 1500);
 }
 
 export function watchPeerSignaling(currentPeer) {
   currentPeer.on('disconnected', () => {
     setStatus(state.isHost
-      ? 'Room signaling lost; reconnecting so more players can join...'
+      ? 'Signaling reconnecting...'
       : 'Signaling lost; reconnecting...');
     reconnectPeerSignaling();
   });
@@ -53,6 +53,9 @@ export function watchPeerSignaling(currentPeer) {
     if (peerReconnectTimer !== null) {
       clearTimeout(peerReconnectTimer);
       peerReconnectTimer = null;
+    }
+    if (state.isHost) {
+      setStatus(`Hosting "${currentPeer.id}" (${state.players.size} players)`);
     }
   });
 }
@@ -63,12 +66,8 @@ export function createPeer(id) {
     port: 443,
     path: '/',
     secure: true,
-    debug: 2, // Logs exact WebSocket & WebRTC ICE state in browser DevTools console
-    pingInterval: 5000, // Keeps Render WebSocket alive so it doesn't drop idle peers
-    config: {
-      iceServers: getIceServers(),
-      iceCandidatePoolSize: 4
-    }
+    pingInterval: 3000,
+    config: { iceServers: getIceServers() }
   };
   peer = id ? new Peer(id, options) : new Peer(options);
   watchPeerSignaling(peer);
