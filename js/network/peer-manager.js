@@ -63,7 +63,12 @@ export function createPeer(id) {
     port: 443,
     path: '/',
     secure: true,
-    config: { iceServers: getIceServers() }
+    debug: 2, // Logs exact WebSocket & WebRTC ICE state in browser DevTools console
+    pingInterval: 5000, // Keeps Render WebSocket alive so it doesn't drop idle peers
+    config: {
+      iceServers: getIceServers(),
+      iceCandidatePoolSize: 4
+    }
   };
   peer = id ? new Peer(id, options) : new Peer(options);
   watchPeerSignaling(peer);

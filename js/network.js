@@ -93,52 +93,60 @@ export function startHostOrJoin() {
   currentPeer.on('open', () => {
     if (connectionStarted) return;
     connectionStarted = true;
-    const connection = currentPeer.connect(roomId, { reliable: true });
-    state.hostConn = connection;
 
-    const connectTimeout = setTimeout(() => {
-      if (!connection.open) {
-        const missingTurn = !hasTurnCredentials();
-        setStatus(missingTurn
-          ? 'Direct P2P failed (NAT blocked). Enter TURN Login & Password and try again.'
-          : 'Connection timed out. Verify TURN credentials and room code, then try again.');
+    // Small delay ensures PeerServer WebSocket is ready to forward SDP offers
+    setTimeout(() => {
+      if (peer !== currentPeer || currentPeer.destroyed) return;
+      const connection = currentPeer.connect(roomId, {
+        reliable: true,
+        serialization: 'json'
+      });
+      state.hostConn = connection;
+
+      const connectTimeout = setTimeout(() => {
+        if (!connection.open) {
+          const missingTurn = !hasTurnCredentials();
+          setStatus(missingTurn
+            ? 'Direct P2P failed (NAT blocked or stale room). Enter TURN Login & Password or try a new Room Code.'
+            : 'Connection timed out. Verify TURN credentials or try a new Room Code.');
+          setNetworkUiLocked(false);
+          resetSession();
+          if (missingTurn && dom.turnUserInput) dom.turnUserInput.focus();
+        }
+      }, 10000);
+
+      connection.on('open', () => {
+        clearTimeout(connectTimeout);
+        state.myId = currentPeer.id;
+        const localPlayer = state.players.get('local');
+        state.players.clear();
+        localPlayer.id = state.myId;
+        localPlayer.name = state.playerName;
+        localPlayer.color = state.playerColor;
+        state.players.set(state.myId, localPlayer);
+        send(state.hostConn, { type: 'ready' });
+        setStatus(`Joined room "${roomId}"`);
+        setMenuOpen(false);
+        dom.canvas.focus();
+      });
+
+      connection.on('data', applyWorldState);
+      connection.on('close', () => {
+        clearTimeout(connectTimeout);
+        if (state.hostConn !== connection) return;
+        state.hostConn = null;
+        setStatus('Disconnected from host.');
+        setNetworkUiLocked(false);
+      });
+      connection.on('error', (error) => {
+        clearTimeout(connectTimeout);
+        if (state.hostConn !== connection) return;
+        if (error.type === 'peer-unavailable') { startHosting(roomId); return; }
+        setStatus(`Could not connect: ${error.type}`);
         setNetworkUiLocked(false);
         resetSession();
-        if (missingTurn && dom.turnUserInput) dom.turnUserInput.focus();
-      }
-    }, 8000);
-
-    connection.on('open', () => {
-      clearTimeout(connectTimeout);
-      state.myId = currentPeer.id;
-      const localPlayer = state.players.get('local');
-      state.players.clear();
-      localPlayer.id = state.myId;
-      localPlayer.name = state.playerName;
-      localPlayer.color = state.playerColor;
-      state.players.set(state.myId, localPlayer);
-      send(state.hostConn, { type: 'ready' });
-      setStatus(`Joined room "${roomId}"`);
-      setMenuOpen(false);
-      dom.canvas.focus();
-    });
-
-    connection.on('data', applyWorldState);
-    connection.on('close', () => {
-      clearTimeout(connectTimeout);
-      if (state.hostConn !== connection) return;
-      state.hostConn = null;
-      setStatus('Disconnected from host.');
-      setNetworkUiLocked(false);
-    });
-    connection.on('error', (error) => {
-      clearTimeout(connectTimeout);
-      if (state.hostConn !== connection) return;
-      if (error.type === 'peer-unavailable') { startHosting(roomId); return; }
-      setStatus(`Could not connect: ${error.type}`);
-      setNetworkUiLocked(false);
-      resetSession();
-    });
+      });
+    }, 150);
   });
 
   currentPeer.on('error', (error) => {
