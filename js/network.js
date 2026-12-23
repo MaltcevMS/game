@@ -44,7 +44,7 @@ async function wakeSignalingServer() {
   try {
     await fetch(`https://${PEER_SERVER_HOST}/`, { mode: 'no-cors' });
   } catch {
-    // Ignore network wake-up errors; PeerJS will handle retries
+    // Ignore wake-up fetch errors; PeerJS handles signaling retries
   }
 }
 
@@ -80,7 +80,7 @@ export function startHosting(preferredRoomId) {
   currentPeer.on('error', (error) => {
     if (!hostInitialized) {
       setStatus(error.type === 'unavailable-id'
-        ? `Room "${roomId}" is already hosted, but direct P2P failed. Both players should enter TURN Login & Password.`
+        ? `Room "${roomId}" is already hosted, but direct P2P failed. Both players must enter TURN Login & Password.`
         : `Could not create room: ${error.type}`);
       setNetworkUiLocked(false);
       resetSession();
@@ -122,7 +122,7 @@ export async function startHostOrJoin() {
         const missingTurn = !hasTurnCredentials();
         setStatus(missingTurn
           ? `Found "${roomId}", but P2P timed out (NAT blocked). Both players must enter TURN Login & Password.`
-          : `Timed out joining "${roomId}". Make sure the host tab is still open and TURN credentials match.`);
+          : `Timed out joining "${roomId}". Make sure the host tab is open and TURN credentials match.`);
         setNetworkUiLocked(false);
         resetSession();
         if (missingTurn && dom.turnUserInput) dom.turnUserInput.focus();

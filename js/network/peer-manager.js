@@ -15,10 +15,10 @@ export function getIceServers() {
   const credential = dom.turnPassInput?.value.trim();
   if (username && credential) {
     servers.push(
-      { urls: 'turn:global.relay.metered.ca:80', username, credential },
-      { urls: 'turn:global.relay.metered.ca:80?transport=tcp', username, credential },
+      { urls: 'turns:global.relay.metered.ca:443?transport=tcp', username, credential },
       { urls: 'turn:global.relay.metered.ca:443', username, credential },
-      { urls: 'turns:global.relay.metered.ca:443?transport=tcp', username, credential }
+      { urls: 'turn:global.relay.metered.ca:80?transport=tcp', username, credential },
+      { urls: 'turn:global.relay.metered.ca:80', username, credential }
     );
   }
   return servers;
@@ -35,18 +35,20 @@ export function reconnectPeerSignaling() {
     if (!peer || peer.destroyed || !peer.disconnected) return;
     try {
       peer.reconnect();
-    } catch (error) {
-      setStatus(`Signaling reconnect failed: ${error.message}`);
+    } catch {
       reconnectPeerSignaling();
     }
-  }, 1500);
+  }, 2000);
 }
 
 export function watchPeerSignaling(currentPeer) {
   currentPeer.on('disconnected', () => {
-    setStatus(state.isHost
-      ? 'Signaling reconnecting...'
-      : 'Signaling lost; reconnecting...');
+    const isJoining = !state.isHost && state.hostConn && !state.hostConn.open;
+    if (!isJoining) {
+      setStatus(state.isHost
+        ? 'Signaling reconnecting...'
+        : 'Signaling lost; reconnecting...');
+    }
     reconnectPeerSignaling();
   });
   currentPeer.on('open', () => {
@@ -67,7 +69,10 @@ export function createPeer(id) {
     path: '/',
     secure: true,
     pingInterval: 3000,
-    config: { iceServers: getIceServers() }
+    config: {
+      iceServers: getIceServers(),
+      iceCandidatePoolSize: 2
+    }
   };
   peer = id ? new Peer(id, options) : new Peer(options);
   watchPeerSignaling(peer);
