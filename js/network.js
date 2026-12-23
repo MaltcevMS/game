@@ -1,7 +1,7 @@
 import { state } from './state.js';
 import { applyWorldState } from './network/world-sync.js';
 import {
-  send, createPeer, disposePeer, reconnectPeerSignaling, hasTurnCredentials
+  peer, send, createPeer, disposePeer, reconnectPeerSignaling, hasTurnCredentials
 } from './network/peer-manager.js';
 import {
   setupHostConnection, clearClientConnections, broadcastWorldState, changeScene
