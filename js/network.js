@@ -1,4 +1,3 @@
-import { PEER_SERVER_HOST } from './config.js';
 import { state } from './state.js';
 import { applyWorldState } from './network/world-sync.js';
 import {
@@ -40,16 +39,11 @@ async function copyRoomCodeToClipboard(code) {
   }
 }
 
-async function wakeSignalingServer() {
-  try {
-    await fetch(`https://${PEER_SERVER_HOST}/`, { mode: 'no-cors' });
-  } catch {
-    // Ignore wake-up fetch errors
-  }
-}
-
 export function startHosting(preferredRoomId) {
-  if (typeof Peer === 'undefined') { setStatus('Could not load multiplayer.'); return; }
+  if (typeof Peer === 'undefined') {
+    setStatus('Could not load multiplayer. Check your internet connection.');
+    return;
+  }
   const roomId = preferredRoomId || getTargetRoomId();
   resetSession();
   setNetworkUiLocked(true);
@@ -58,7 +52,10 @@ export function startHosting(preferredRoomId) {
 
   currentPeer.on('open', async (id) => {
     state.isHost = true;
-    if (hostInitialized) { setStatus(`Hosting "${id}" (${state.players.size} players)`); return; }
+    if (hostInitialized) {
+      setStatus(`Hosting "${id}" (${state.players.size} players)`);
+      return;
+    }
     hostInitialized = true;
     setSceneExplorerCollapsed(false);
     const localPlayer = state.players.get(state.myId);
@@ -80,52 +77,45 @@ export function startHosting(preferredRoomId) {
   currentPeer.on('error', (error) => {
     if (!hostInitialized) {
       setStatus(error.type === 'unavailable-id'
-        ? `Room "${roomId}" is already hosted. Try a different room code (e.g. Arena2).`
+        ? `Room "${roomId}" is already open. Wait 2 seconds and click Host or Join again.`
         : `Could not create room: ${error.type}`);
       setNetworkUiLocked(false);
       resetSession();
     } else {
-      setStatus('Signaling reconnecting...');
+      setStatus(`Signaling error: ${error.type}. Reconnecting...`);
       reconnectPeerSignaling();
     }
   });
 }
 
-export async function startHostOrJoin() {
-  if (typeof Peer === 'undefined') { setStatus('Could not load multiplayer.'); return; }
+export function startHostOrJoin() {
+  if (typeof Peer === 'undefined') {
+    setStatus('Could not load multiplayer. Check your internet connection.');
+    return;
+  }
   const roomId = getTargetRoomId();
   resetSession();
   setNetworkUiLocked(true);
-  setStatus(`Checking room "${roomId}"...`);
+  setStatus(`Connecting to "${roomId}"...`);
   state.hasAuthoritativePlayerState = false;
 
-  await wakeSignalingServer();
-
   const currentPeer = createPeer();
-  let settled = false;
+  let connectionStarted = false;
+  let switchedToHost = false;
 
-  const fallbackToHost = () => {
-    if (settled) return;
-    settled = true;
-    setTimeout(() => startHosting(roomId), 50);
+  const switchToHost = () => {
+    if (switchedToHost) return;
+    switchedToHost = true;
+    startHosting(roomId);
   };
 
   currentPeer.on('open', () => {
-    if (settled) return;
-    setStatus(`Joining "${roomId}"...`);
+    if (connectionStarted || switchedToHost) return;
+    connectionStarted = true;
     const connection = currentPeer.connect(roomId, { reliable: true });
     state.hostConn = connection;
 
-    const connectTimeout = setTimeout(() => {
-      if (!connection.open && !settled) {
-        fallbackToHost();
-      }
-    }, 5000);
-
     connection.on('open', () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(connectTimeout);
       state.myId = currentPeer.id;
       const localPlayer = state.players.get('local');
       state.players.clear();
@@ -140,33 +130,35 @@ export async function startHostOrJoin() {
     });
 
     connection.on('data', applyWorldState);
+
     connection.on('close', () => {
-      clearTimeout(connectTimeout);
-      if (state.hostConn !== connection) return;
+      if (state.hostConn !== connection || switchedToHost) return;
       state.hostConn = null;
       setStatus('Disconnected from host.');
       setNetworkUiLocked(false);
     });
-    connection.on('error', (err) => {
-      clearTimeout(connectTimeout);
-      if (err?.type === 'peer-unavailable') fallbackToHost();
+
+    connection.on('error', (error) => {
+      if (state.hostConn !== connection || switchedToHost) return;
+      if (error.type === 'peer-unavailable') {
+        switchToHost();
+        return;
+      }
+      setStatus(`Could not connect: ${error.type}`);
+      setNetworkUiLocked(false);
+      resetSession();
     });
   });
 
   currentPeer.on('error', (error) => {
     if (error.type === 'peer-unavailable') {
-      fallbackToHost();
+      switchToHost();
       return;
     }
-    if (error.type === 'network' || error.type === 'socket-error' || error.type === 'server-error') {
-      setStatus('Waking up signaling server, retrying...');
-      return;
-    }
-    if (!settled) {
-      settled = true;
-      setStatus(`Signaling error: ${error.type}`);
-      setNetworkUiLocked(false);
-      resetSession();
-    }
+    if (switchedToHost) return;
+    setStatus(`Connection error: ${error.type}`);
+    if (error.type === 'network' || error.type === 'socket-error') return;
+    setNetworkUiLocked(false);
+    resetSession();
   });
 }
