@@ -125,7 +125,9 @@ function finishArcAim() {
       curve: state.arcCurve,
       angle
     });
+    return;
   }
+
   const spawned = spawnArcBall(player, state.selectedElement, targetX, targetY, state.arcCurve, now);
   if (spawned && state.isHost) broadcastWorldState();
 }

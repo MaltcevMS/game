@@ -179,7 +179,6 @@ export function applyWorldState(message) {
 
   if (Array.isArray(message.arcProjectiles)) {
     const activeIds = new Set();
-    const hasSplitChildren = message.arcProjectiles.some((a) => a && a.canSplit === false);
     for (const arc of message.arcProjectiles) {
       if (!arc || typeof arc.id !== 'string' || !Object.hasOwn(ELEMENT_COLORS, arc.element)) continue;
       activeIds.add(arc.id);
@@ -187,10 +186,8 @@ export function applyWorldState(message) {
         state.arcProjectiles.set(arc.id, { ...arc, trail: [{ x: arc.x, y: arc.y }] });
       }
     }
-    for (const [id, existing] of state.arcProjectiles) {
-      if (!activeIds.has(id) && (existing.ownerId !== state.myId || hasSplitChildren)) {
-        state.arcProjectiles.delete(id);
-      }
+    for (const id of state.arcProjectiles.keys()) {
+      if (!activeIds.has(id)) state.arcProjectiles.delete(id);
     }
   }
 

@@ -11,11 +11,13 @@ export const ARC_CURVE_DEFAULT = 0.65;
 
 const MERGE_TRIGGER_RADIUS = 58;
 const MERGE_DURATION_SEC = 0.09;
+const SOLO_SPEED_MULTIPLIER = 1 / 3;
 
 const lastCastAt = new Map();
 let nextArcId = 1;
 
 export function normalizeArcCurve(value) {
+  if (!Number.isFinite(value) || value === 0) return ARC_CURVE_DEFAULT;
   const sign = value < 0 ? -1 : 1;
   const mag = Math.max(ARC_CURVE_MIN, Math.min(ARC_CURVE_MAX, Math.abs(value)));
   return sign * mag;
@@ -52,7 +54,6 @@ export function evaluateCircularArcPoint(startX, startY, targetX, targetY, curve
   const sign = normCurve >= 0 ? 1 : -1;
   const absCurve = Math.abs(normCurve);
 
-  // Sagitta h = absCurve * (chord / 2); absCurve = 1.0 is an exact semicircle
   const halfChord = chord * 0.5;
   const absH = absCurve * halfChord;
   const R = (halfChord * halfChord + absH * absH) / (2 * absH);
@@ -62,11 +63,9 @@ export function evaluateCircularArcPoint(startX, startY, targetX, targetY, curve
   const nx = -dy / chord;
   const ny = dx / chord;
 
-  // Circle center is offset opposite the bulge side (+sign * nx)
   const cx = midX - nx * sign * (R - absH);
   const cy = midY - ny * sign * (R - absH);
 
-  // Anchor directly at startAngle (player position) so t=0 is always (startX, startY)
   const startAngle = Math.atan2(startY - cy, startX - cx);
   const totalSweep = -sign * (4 * Math.atan(absCurve));
   const angle = startAngle + totalSweep * clampedT;
@@ -77,11 +76,16 @@ export function evaluateCircularArcPoint(startX, startY, targetX, targetY, curve
   };
 }
 
-function createArcEntity(ownerId, element, startX, startY, targetX, targetY, curve, canSplit = true) {
+function createArcEntity(ownerId, element, startX, startY, targetX, targetY, curve, isCombined = false) {
   const normalizedCurve = normalizeArcCurve(curve);
   const chord = Math.hypot(targetX - startX, targetY - startY);
   const arcLength = chord * (1 + 0.57 * Math.abs(normalizedCurve));
-  const duration = Math.max(ARC_MIN_FLIGHT_SEC, Math.min(ARC_MAX_FLIGHT_SEC, arcLength / ARC_SPEED));
+
+  // Uncombined solo orbs fly 3x slower; combined split orbs fly at full ARC_SPEED
+  const speed = isCombined ? ARC_SPEED : ARC_SPEED * SOLO_SPEED_MULTIPLIER;
+  const minSec = isCombined ? ARC_MIN_FLIGHT_SEC : ARC_MIN_FLIGHT_SEC * 3;
+  const maxSec = isCombined ? ARC_MAX_FLIGHT_SEC : ARC_MAX_FLIGHT_SEC * 3;
+  const duration = Math.max(minSec, Math.min(maxSec, arcLength / speed));
 
   const id = `arc-${ownerId}-${nextArcId++}`;
   const entity = {
@@ -97,7 +101,7 @@ function createArcEntity(ownerId, element, startX, startY, targetX, targetY, cur
     y: startY,
     elapsed: 0,
     duration,
-    canSplit,
+    canSplit: !isCombined,
     mergeState: null,
     trail: [{ x: startX, y: startY }]
   };
@@ -111,13 +115,12 @@ export function spawnArcBall(player, element, rawTargetX, rawTargetY, curve = AR
   lastCastAt.set(player.id, now);
 
   const clamped = clampArcTarget(player.x, player.y, rawTargetX, rawTargetY);
-  createArcEntity(player.id, element, player.x, player.y, clamped.x, clamped.y, curve, true);
+  createArcEntity(player.id, element, player.x, player.y, clamped.x, clamped.y, curve, false);
   return true;
 }
 function triggerArcImpact(arc, now) {
   const scene = getActiveScene();
 
-  // Damage boss (no friendly fire to players)
   if (scene.boss && Math.hypot(arc.targetX - scene.boss.x, arc.targetY - scene.boss.y) <= ARC_IMPACT_RADIUS + scene.boss.radius) {
     if (typeof scene.onBossHit === 'function') scene.onBossHit(arc.element, arc.targetX, arc.targetY, now);
     else if (typeof scene.damageBoss === 'function') scene.damageBoss(1, arc.element, arc.targetX, arc.targetY, now);
@@ -128,7 +131,6 @@ function triggerArcImpact(arc, now) {
     });
   }
 
-  // Damage training dummies in Dummy Room (supports Array or Map)
   const dummyList = Array.isArray(scene.dummies)
     ? scene.dummies
     : scene.dummies instanceof Map ? Array.from(scene.dummies.values()) : [];
@@ -157,31 +159,29 @@ function spawnSplitWaveFromMerge(a, b, mergeX, mergeY) {
   const forwardDist = Math.max(170, Math.hypot(avgTargetX - mergeX, avgTargetY - mergeY));
   const mag = Math.max(0.75, Math.min(ARC_CURVE_MAX, (Math.abs(a.curve) + Math.abs(b.curve)) * 0.5));
 
-  // Left pair: both elements arc outward to the left (-mag) on nested parallel curves
   const leftAngle = baseAngle - 0.36;
   const leftX1 = mergeX + Math.cos(leftAngle - 0.06) * forwardDist;
   const leftY1 = mergeY + Math.sin(leftAngle - 0.06) * forwardDist;
   const leftX2 = mergeX + Math.cos(leftAngle + 0.06) * (forwardDist * 0.92);
   const leftY2 = mergeY + Math.sin(leftAngle + 0.06) * (forwardDist * 0.92);
 
-  // Right pair: copies of both elements arc outward to the right (+mag) on nested parallel curves
   const rightAngle = baseAngle + 0.36;
   const rightX1 = mergeX + Math.cos(rightAngle + 0.06) * forwardDist;
   const rightY1 = mergeY + Math.sin(rightAngle + 0.06) * forwardDist;
   const rightX2 = mergeX + Math.cos(rightAngle - 0.06) * (forwardDist * 0.92);
   const rightY2 = mergeY + Math.sin(rightAngle - 0.06) * (forwardDist * 0.92);
 
-  createArcEntity(a.ownerId, a.element, mergeX, mergeY, leftX1, leftY1, -mag, false);
-  createArcEntity(b.ownerId, b.element, mergeX, mergeY, leftX2, leftY2, -Math.max(ARC_CURVE_MIN, mag - 0.12), false);
+  // isCombined = true -> flies at full ARC_SPEED (3x faster than solo)
+  createArcEntity(a.ownerId, a.element, mergeX, mergeY, leftX1, leftY1, -mag, true);
+  createArcEntity(b.ownerId, b.element, mergeX, mergeY, leftX2, leftY2, -Math.max(ARC_CURVE_MIN, mag - 0.12), true);
 
-  createArcEntity(a.ownerId, a.element, mergeX, mergeY, rightX1, rightY1, mag, false);
-  createArcEntity(b.ownerId, b.element, mergeX, mergeY, rightX2, rightY2, Math.max(ARC_CURVE_MIN, mag - 0.12), false);
+  createArcEntity(a.ownerId, a.element, mergeX, mergeY, rightX1, rightY1, mag, true);
+  createArcEntity(b.ownerId, b.element, mergeX, mergeY, rightX2, rightY2, Math.max(ARC_CURVE_MIN, mag - 0.12), true);
 }
 
 function updateProximityMerges(deltaSeconds) {
   const active = Array.from(state.arcProjectiles.values());
 
-  // 1. Detect close pairs of different elements and initiate pull-to-center merge
   for (let i = 0; i < active.length; i++) {
     const a = active[i];
     if (!a.canSplit || a.mergeState) continue;
@@ -200,7 +200,6 @@ function updateProximityMerges(deltaSeconds) {
     }
   }
 
-  // 2. Advance active merges and split into 4 orbs once they meet in the center
   for (const [id, arc] of state.arcProjectiles) {
     if (!arc.mergeState) continue;
     const ms = arc.mergeState;
