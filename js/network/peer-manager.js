@@ -49,11 +49,11 @@ export function createPeer(id) {
   if (username && credential) {
     options.config = {
       iceServers: [
-        { urls: 'stun:https://google.com' },
         { urls: 'turn:global.relay.metered.ca:80', username, credential },
         { urls: 'turn:global.relay.metered.ca:80?transport=tcp', username, credential },
         { urls: 'turn:global.relay.metered.ca:443', username, credential },
-        { urls: 'turns:global.relay.metered.ca:443?transport=tcp', username, credential }
+        { urls: 'turns:global.relay.metered.ca:443?transport=tcp', username, credential },
+        { urls: 'stun:https://google.com' }
       ]
     };
   }
