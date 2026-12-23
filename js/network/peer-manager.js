@@ -9,21 +9,6 @@ export function hasTurnCredentials() {
   return Boolean(dom.turnUserInput?.value.trim() && dom.turnPassInput?.value.trim());
 }
 
-export function getIceServers() {
-  const servers = [
-    { urls: 'stun:stun.relay.metered.ca:80' }
-  ];
-  const username = dom.turnUserInput?.value.trim();
-  const credential = dom.turnPassInput?.value.trim();
-  if (username && credential) {
-    servers.push(
-      { urls: 'turns:global.relay.metered.ca:443?transport=tcp', username, credential },
-      { urls: 'turn:global.relay.metered.ca:80?transport=tcp', username, credential }
-    );
-  }
-  return servers;
-}
-
 export function send(connection, message) {
   if (connection && connection.open) connection.send(message);
 }
@@ -35,20 +20,18 @@ export function reconnectPeerSignaling() {
     if (!peer || peer.destroyed || !peer.disconnected) return;
     try {
       peer.reconnect();
-    } catch {
+    } catch (error) {
+      setStatus(`Signaling reconnect failed: ${error.message}`);
       reconnectPeerSignaling();
     }
-  }, 1500);
+  }, 1000);
 }
 
 export function watchPeerSignaling(currentPeer) {
   currentPeer.on('disconnected', () => {
-    const isJoining = !state.isHost && state.hostConn && !state.hostConn.open;
-    if (!isJoining) {
-      setStatus(state.isHost
-        ? 'Signaling reconnecting...'
-        : 'Signaling lost; reconnecting...');
-    }
+    setStatus(state.isHost
+      ? 'Room signaling lost; reconnecting so more players can join...'
+      : 'Signaling lost; reconnecting...');
     reconnectPeerSignaling();
   });
   currentPeer.on('open', () => {
@@ -56,21 +39,24 @@ export function watchPeerSignaling(currentPeer) {
       clearTimeout(peerReconnectTimer);
       peerReconnectTimer = null;
     }
-    if (state.isHost) {
-      setStatus(`Hosting "${currentPeer.id}" (${state.players.size} players)`);
-    }
   });
 }
 
 export function createPeer(id) {
-  const options = {
-    host: PEER_SERVER_HOST,
-    port: 443,
-    path: '/',
-    secure: true,
-    pingInterval: 3000,
-    config: { iceServers: getIceServers() }
-  };
+  const options = { host: PEER_SERVER_HOST, port: 443, path: '/', secure: true };
+  const username = dom.turnUserInput?.value.trim();
+  const credential = dom.turnPassInput?.value.trim();
+  if (username && credential) {
+    options.config = {
+      iceServers: [
+        { urls: 'stun:https://google.com' },
+        { urls: 'turn:global.relay.metered.ca:80', username, credential },
+        { urls: 'turn:global.relay.metered.ca:80?transport=tcp', username, credential },
+        { urls: 'turn:global.relay.metered.ca:443', username, credential },
+        { urls: 'turns:global.relay.metered.ca:443?transport=tcp', username, credential }
+      ]
+    };
+  }
   peer = id ? new Peer(id, options) : new Peer(options);
   watchPeerSignaling(peer);
   return peer;
