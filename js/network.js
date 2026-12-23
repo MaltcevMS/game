@@ -2,7 +2,7 @@ import { PEER_SERVER_HOST } from './config.js';
 import { state } from './state.js';
 import { applyWorldState } from './network/world-sync.js';
 import {
-  send, createPeer, disposePeer, reconnectPeerSignaling, hasTurnCredentials
+  send, createPeer, disposePeer, reconnectPeerSignaling
 } from './network/peer-manager.js';
 import {
   setupHostConnection, clearClientConnections, broadcastWorldState, changeScene
@@ -44,7 +44,7 @@ async function wakeSignalingServer() {
   try {
     await fetch(`https://${PEER_SERVER_HOST}/`, { mode: 'no-cors' });
   } catch {
-    // Ignore wake-up fetch errors; PeerJS handles signaling retries
+    // Ignore wake-up fetch errors
   }
 }
 
@@ -53,7 +53,7 @@ export function startHosting(preferredRoomId) {
   const roomId = preferredRoomId || getTargetRoomId();
   resetSession();
   setNetworkUiLocked(true);
-  setStatus(`Room "${roomId}" not found — creating room...`);
+  setStatus(`Creating room "${roomId}"...`);
   const currentPeer = createPeer(roomId);
 
   currentPeer.on('open', async (id) => {
@@ -71,7 +71,7 @@ export function startHosting(preferredRoomId) {
     state.hasAuthoritativePlayerState = true;
     renderSceneExplorer();
     const copied = await copyRoomCodeToClipboard(id);
-    setStatus(`Hosting "${id}"${copied ? ' (Code copied!)' : ''} • ${hasTurnCredentials() ? 'TURN relay enabled' : 'P2P only'}`);
+    setStatus(`Hosting "${id}"${copied ? ' (Code copied!)' : ''}`);
     setMenuOpen(false);
     dom.canvas.focus();
   });
@@ -80,7 +80,7 @@ export function startHosting(preferredRoomId) {
   currentPeer.on('error', (error) => {
     if (!hostInitialized) {
       setStatus(error.type === 'unavailable-id'
-        ? `Room "${roomId}" is already hosted, but direct P2P failed. Both players must enter TURN Login & Password.`
+        ? `Room "${roomId}" is already hosted. Try a different room code (e.g. Arena2).`
         : `Could not create room: ${error.type}`);
       setNetworkUiLocked(false);
       resetSession();
@@ -96,7 +96,7 @@ export async function startHostOrJoin() {
   const roomId = getTargetRoomId();
   resetSession();
   setNetworkUiLocked(true);
-  setStatus(`Connecting to server & checking "${roomId}"...`);
+  setStatus(`Checking room "${roomId}"...`);
   state.hasAuthoritativePlayerState = false;
 
   await wakeSignalingServer();
@@ -112,22 +112,15 @@ export async function startHostOrJoin() {
 
   currentPeer.on('open', () => {
     if (settled) return;
-    setStatus(`Found server — joining "${roomId}"...`);
+    setStatus(`Joining "${roomId}"...`);
     const connection = currentPeer.connect(roomId, { reliable: true });
     state.hostConn = connection;
 
     const connectTimeout = setTimeout(() => {
       if (!connection.open && !settled) {
-        settled = true;
-        const missingTurn = !hasTurnCredentials();
-        setStatus(missingTurn
-          ? `Found "${roomId}", but P2P timed out (NAT blocked). Both players must enter TURN Login & Password.`
-          : `Timed out joining "${roomId}". Make sure the host tab is open and TURN credentials match.`);
-        setNetworkUiLocked(false);
-        resetSession();
-        if (missingTurn && dom.turnUserInput) dom.turnUserInput.focus();
+        fallbackToHost();
       }
-    }, 12000);
+    }, 5000);
 
     connection.on('open', () => {
       if (settled) return;

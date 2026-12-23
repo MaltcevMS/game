@@ -10,15 +10,16 @@ export function hasTurnCredentials() {
 }
 
 export function getIceServers() {
-  const servers = [{ urls: 'stun:stun.relay.metered.ca:80' }];
+  const servers = [
+    { urls: 'stun:https://google.com' },
+    { urls: 'stun:https://google.com' }
+  ];
   const username = dom.turnUserInput?.value.trim();
   const credential = dom.turnPassInput?.value.trim();
   if (username && credential) {
     servers.push(
       { urls: 'turns:global.relay.metered.ca:443?transport=tcp', username, credential },
-      { urls: 'turn:global.relay.metered.ca:443', username, credential },
-      { urls: 'turn:global.relay.metered.ca:80?transport=tcp', username, credential },
-      { urls: 'turn:global.relay.metered.ca:80', username, credential }
+      { urls: 'turn:global.relay.metered.ca:80?transport=tcp', username, credential }
     );
   }
   return servers;
@@ -38,7 +39,7 @@ export function reconnectPeerSignaling() {
     } catch {
       reconnectPeerSignaling();
     }
-  }, 2000);
+  }, 1500);
 }
 
 export function watchPeerSignaling(currentPeer) {
@@ -69,10 +70,7 @@ export function createPeer(id) {
     path: '/',
     secure: true,
     pingInterval: 3000,
-    config: {
-      iceServers: getIceServers(),
-      iceCandidatePoolSize: 2
-    }
+    config: { iceServers: getIceServers() }
   };
   peer = id ? new Peer(id, options) : new Peer(options);
   watchPeerSignaling(peer);
@@ -92,3 +90,7 @@ export function disposePeer(onReset) {
   state.isHost = false;
   if (onReset) onReset();
 }
+
+window.addEventListener('beforeunload', () => {
+  if (peer && !peer.destroyed) peer.destroy();
+});
