@@ -52,6 +52,7 @@ export function evaluateCircularArcPoint(startX, startY, targetX, targetY, curve
   const sign = normCurve >= 0 ? 1 : -1;
   const absCurve = Math.abs(normCurve);
 
+  // Sagitta h = absCurve * (chord / 2); absCurve = 1.0 is an exact semicircle
   const halfChord = chord * 0.5;
   const absH = absCurve * halfChord;
   const R = (halfChord * halfChord + absH * absH) / (2 * absH);
@@ -61,13 +62,14 @@ export function evaluateCircularArcPoint(startX, startY, targetX, targetY, curve
   const nx = -dy / chord;
   const ny = dx / chord;
 
+  // Circle center is offset opposite the bulge side (+sign * nx)
   const cx = midX - nx * sign * (R - absH);
   const cy = midY - ny * sign * (R - absH);
 
-  const halfTheta = 2 * Math.atan(absCurve);
-  const midAngle = Math.atan2(midY - cy, midX - cx);
-  const startAngle = midAngle - sign * halfTheta;
-  const angle = startAngle + sign * (2 * halfTheta) * clampedT;
+  // Anchor directly at startAngle (player position) so t=0 is always (startX, startY)
+  const startAngle = Math.atan2(startY - cy, startX - cx);
+  const totalSweep = -sign * (4 * Math.atan(absCurve));
+  const angle = startAngle + totalSweep * clampedT;
 
   return {
     x: cx + Math.cos(angle) * R,
@@ -112,7 +114,6 @@ export function spawnArcBall(player, element, rawTargetX, rawTargetY, curve = AR
   createArcEntity(player.id, element, player.x, player.y, clamped.x, clamped.y, curve, true);
   return true;
 }
-
 function triggerArcImpact(arc, now) {
   const scene = getActiveScene();
 
