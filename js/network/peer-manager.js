@@ -43,20 +43,27 @@ export function watchPeerSignaling(currentPeer) {
 }
 
 export function createPeer(id) {
-  const options = { host: PEER_SERVER_HOST, port: 443, path: '/', secure: true };
+  const iceServers = [
+    { urls: 'stun:https://google.com' },
+    { urls: 'stun:stun.relay.metered.ca:80' }
+  ];
   const username = dom.turnUserInput?.value.trim();
   const credential = dom.turnPassInput?.value.trim();
   if (username && credential) {
-    options.config = {
-      iceServers: [
-        { urls: 'turn:global.relay.metered.ca:80', username, credential },
-        { urls: 'turn:global.relay.metered.ca:80?transport=tcp', username, credential },
-        { urls: 'turn:global.relay.metered.ca:443', username, credential },
-        { urls: 'turns:global.relay.metered.ca:443?transport=tcp', username, credential },
-        { urls: 'stun:https://google.com' }
-      ]
-    };
+    iceServers.push(
+      { urls: 'turn:global.relay.metered.ca:80', username, credential },
+      { urls: 'turn:global.relay.metered.ca:80?transport=tcp', username, credential },
+      { urls: 'turn:global.relay.metered.ca:443', username, credential },
+      { urls: 'turns:global.relay.metered.ca:443?transport=tcp', username, credential }
+    );
   }
+  const options = {
+    host: PEER_SERVER_HOST,
+    port: 443,
+    path: '/',
+    secure: true,
+    config: { iceServers }
+  };
   peer = id ? new Peer(id, options) : new Peer(options);
   watchPeerSignaling(peer);
   return peer;
