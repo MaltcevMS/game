@@ -6,7 +6,7 @@ import { drawBeams } from './spells/elemental-beam.js';
 import { drawAoes } from './spells/elemental-aoe.js';
 import { drawStorms } from './spells/elemental-storm.js';
 import { drawAuras } from './spells/elemental-aura.js';
-import { drawArcProjectiles, drawArcTrajectory } from './spells/arc-elemental-ball.js';
+import { drawArcProjectiles, drawArcTrajectory } from './spells/elemental-projectile.js';
 import { drawBouncingOrbs } from './spells/bouncing-elemental-orb.js';
 import { drawReturningProjectiles } from './spells/returning-projectile.js';
 import { drawCones } from './spells/elemental-cone.js';
@@ -177,9 +177,10 @@ export function renderFrame(ctx, canvas, now) {
     if (chargeRatio > 0) drawChargeArea(ctx, player, chargeRatio);
 
     if (player.id === state.myId && state.isAimingArc) {
-      drawArcTrajectory(ctx, player.x, player.y, state.mouse.x, state.mouse.y, state.arcCurve);
+      const isBurst = state.keys.has('ShiftLeft') || state.keys.has('ShiftRight');
+      drawArcTrajectory(ctx, player.x, player.y, state.mouse.x, state.mouse.y, state.arcCurve, isBurst);
     } else if (player.id !== state.myId && player.isAimingArc) {
-      drawArcTrajectory(ctx, player.x, player.y, player.arcTargetX, player.arcTargetY, player.arcCurve);
+      drawArcTrajectory(ctx, player.x, player.y, player.arcTargetX, player.arcTargetY, player.arcCurve, false);
     }
   }
 

@@ -9,7 +9,7 @@ import {
 import { updateLocalBeamState, updateBeams } from './spells/elemental-beam.js';
 import { spawnAoe, updateAoes } from './spells/elemental-aoe.js';
 import { spawnStorm, updateStorms } from './spells/elemental-storm.js';
-import { spawnArcBall, updateArcProjectiles, stepArcCurve } from './spells/arc-elemental-ball.js';
+import { spawnArcBall, updateArcProjectiles, stepArcCurve } from './spells/elemental-projectile.js';
 import { spawnBurst } from './spells/elemental-burst.js';
 import { spawnBouncingOrb, updateBouncingOrbs } from './spells/bouncing-elemental-orb.js';
 import { spawnReturningProjectile, updateReturningProjectiles } from './spells/returning-projectile.js';
@@ -113,6 +113,7 @@ function finishArcAim() {
   const targetX = state.mouse.x;
   const targetY = state.mouse.y;
   const angle = Math.atan2(targetY - player.y, targetX - player.x);
+  const burst = state.keys.has('ShiftLeft') || state.keys.has('ShiftRight');
   player.angle = angle;
 
   if (state.hostConn) {
@@ -123,12 +124,13 @@ function finishArcAim() {
       x: targetX,
       y: targetY,
       curve: state.arcCurve,
+      burst,
       angle
     });
     return;
   }
 
-  const spawned = spawnArcBall(player, state.selectedElement, targetX, targetY, state.arcCurve, now);
+  const spawned = spawnArcBall(player, state.selectedElement, targetX, targetY, state.arcCurve, now, burst);
   if (spawned && state.isHost) broadcastWorldState();
 }
 

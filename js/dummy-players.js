@@ -5,7 +5,7 @@ import { getActiveScene } from './scenes/scene-manager.js';
 import { spawnVolley } from './spells/elemental-ball.js';
 import { spawnAoe } from './spells/elemental-aoe.js';
 import { spawnStorm } from './spells/elemental-storm.js';
-import { spawnArcBall, ARC_CURVE_DEFAULT } from './spells/arc-elemental-ball.js';
+import { spawnArcBall, ARC_CURVE_DEFAULT } from './spells/elemental-projectile.js';
 import { spawnBurst } from './spells/elemental-burst.js';
 import { spawnBouncingOrb } from './spells/bouncing-elemental-orb.js';
 import { spawnReturningProjectile } from './spells/returning-projectile.js';

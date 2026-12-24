@@ -4,7 +4,7 @@ import {
 } from '../config.js';
 import { state, getPlayerElements } from '../state.js';
 import { getActiveScene, applyScene } from '../scenes/scene-manager.js';
-import { ARC_CURVE_DEFAULT, normalizeArcCurve } from '../spells/arc-elemental-ball.js';
+import { ARC_CURVE_DEFAULT, normalizeArcCurve } from '../spells/elemental-projectile.js';
 import { renderSceneExplorer, setElementSelectionLocked } from '../ui.js';
 
 export function getWorldState() {

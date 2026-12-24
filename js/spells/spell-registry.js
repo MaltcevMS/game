@@ -10,56 +10,20 @@ export const SPELL_CATEGORIES = [
 ];
 
 export const DEFAULT_BINDINGS = {
-  lmb: 'elemental-ball',
+  lmb: 'arc-elemental-ball',
   mmb: 'elemental-aoe',
   rmb: 'elemental-beam'
 };
 
 export const SPELLS = [
-  // 1. Projectiles (5)
+  // 1. Projectiles (1)
   {
-    id: 'elemental-ball',
-    name: 'Elemental Ball',
+    id: 'elemental-projectile',
+    name: 'Elemental Projectile',
     category: 'Projectiles',
     icon: '🔮',
-    description: 'Single straight-line projectile with medium speed and standard hit detection.',
-    tags: ['LINEAR', 'SINGLE-TARGET', 'BASIC'],
-    implemented: true
-  },
-  {
-    id: 'arc-elemental-ball',
-    name: 'Arc Elemental Ball',
-    category: 'Projectiles',
-    icon: '☄️',
-    description: 'Follows a parabolic gravity arc, bypassing low cover and exploding on ground impact.',
-    tags: ['PARABOLIC', 'GRAVITY', 'COVER-BYPASS'],
-    implemented: true
-  },
-  {
-    id: 'elemental-burst',
-    name: 'Elemental Burst',
-    category: 'Projectiles',
-    icon: '🔱',
-    description: 'Fires 3 projectiles in a horizontal spread cone; can fire uniform or mixed elements.',
-    tags: ['CONE', 'MULTI-HIT', 'SPREAD'],
-    implemented: true
-  },
-  {
-    id: 'bouncing-elemental-orb',
-    name: 'Bouncing Elemental Orb',
-    category: 'Projectiles',
-    icon: '💠',
-    description: 'Bounces off everything up to a set number of times.',
-    tags: ['BOUNCE', 'RICOCHET', 'CROWD'],
-    implemented: true
-  },
-  {
-    id: 'returning-projectile',
-    name: 'Returning Projectile',
-    category: 'Projectiles',
-    icon: '🪃',
-    description: 'Travels outward to max range, pauses briefly, and returns to the caster, hitting twice.',
-    tags: ['RETURNING', 'TWO-WAY', 'POSITIONING'],
+    description: 'Aim trajectory with mouse wheel (-half, -full, straight, +half, +full, zig-zag, wave). Hold Shift to fire a 3-shot burst.',
+    tags: ['CURVE', 'ZIG-ZAG', 'WAVE', 'SHIFT-BURST'],
     implemented: true
   },
 
@@ -140,7 +104,6 @@ export const SPELLS = [
     tags: ['CONE', 'CHANNELED', 'CLOSE-RANGE'],
     implemented: true
   },
-
   // 5. Self Buffs & Stances (4)
   {
     id: 'elemental-shield',

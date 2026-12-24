@@ -1,6 +1,7 @@
 import {
   ELEMENT_COLORS, ARC_SPEED, ARC_MIN_FLIGHT_SEC, ARC_MAX_FLIGHT_SEC,
-  ARC_MAX_RANGE, ARC_IMPACT_RADIUS, ARC_COOLDOWN_MS, PROJECTILE_RADIUS, PLAYER_HIT_RADIUS
+  ARC_MAX_RANGE, ARC_IMPACT_RADIUS, ARC_COOLDOWN_MS, PROJECTILE_RADIUS,
+  PLAYER_HIT_RADIUS, BURST_COUNT, BURST_SPREAD_RAD
 } from '../config.js';
 import { state } from '../state.js';
 import { getActiveScene } from '../scenes/scene-manager.js';
@@ -10,6 +11,18 @@ export const ARC_CURVE_MIN = 0.0;
 export const ARC_CURVE_MAX = 1.0;
 export const ARC_CURVE_DEFAULT = 0.0;
 
+// 7 discrete trajectory modes in exact wheel-cycle order
+export const ARC_MODES = [-0.5, -1.0, 0, 0.5, 1.0, 'zigzag', 'wave'];
+const MODE_LABELS = {
+  '-0.5': '-Half Radius',
+  '-1': '-Full Radius',
+  '0': 'Straight Line',
+  '0.5': '+Half Radius',
+  '1': '+Full Radius',
+  zigzag: 'Zig-Zag',
+  wave: 'Wave'
+};
+
 const PROXIMITY_COPY_RADIUS = 68;
 const SOLO_SPEED_MULTIPLIER = 1 / 3;
 
@@ -17,24 +30,26 @@ const lastCastAt = new Map();
 let nextArcId = 1;
 
 export function normalizeArcCurve(value) {
+  if (value === 'zigzag' || value === 'wave') return value;
   if (!Number.isFinite(value)) return 0;
-  if (Math.abs(value) < 0.04) return 0;
-  const sign = value < 0 ? -1 : 1;
-  const mag = Math.min(ARC_CURVE_MAX, Math.round(Math.abs(value) * 100) / 100);
-  return sign * mag;
+  let closest = 0;
+  let bestDiff = Infinity;
+  for (const m of [-0.5, -1.0, 0, 0.5, 1.0]) {
+    const diff = Math.abs(value - m);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      closest = m;
+    }
+  }
+  return closest;
 }
 
 export function stepArcCurve(current, deltaY) {
+  const norm = normalizeArcCurve(current);
+  const idx = ARC_MODES.indexOf(norm);
   const dir = deltaY > 0 ? 1 : -1;
-  const step = 0.15;
-  const cur = normalizeArcCurve(current);
-
-  if ((cur > 0 && dir < 0 && cur <= step + 0.01) || (cur < 0 && dir > 0 && cur >= -step - 0.01)) {
-    return 0;
-  }
-
-  const next = Math.round((cur + dir * step) * 100) / 100;
-  return normalizeArcCurve(Math.max(-ARC_CURVE_MAX, Math.min(ARC_CURVE_MAX, next)));
+  const nextIdx = ((idx === -1 ? 2 : idx) + dir + ARC_MODES.length) % ARC_MODES.length;
+  return ARC_MODES[nextIdx];
 }
 
 export function clampArcTarget(startX, startY, targetX, targetY) {
@@ -54,6 +69,34 @@ export function evaluateCircularArcPoint(startX, startY, targetX, targetY, curve
   if (chord < 1) return { x: startX, y: startY };
 
   const normCurve = normalizeArcCurve(curve);
+  const nx = -dy / chord;
+  const ny = dx / chord;
+
+  if (normCurve === 'zigzag') {
+    const cycles = 3;
+    const phase = clampedT * cycles;
+    const tri = 1 - Math.abs(((phase % 1) * 2) - 1);
+    const sign = Math.floor(phase) % 2 === 0 ? 1 : -1;
+    const envelope = Math.sin(clampedT * Math.PI);
+    const amp = Math.min(46, chord * 0.16) * envelope;
+    const offset = sign * tri * amp;
+    return {
+      x: startX + dx * clampedT + nx * offset,
+      y: startY + dy * clampedT + ny * offset
+    };
+  }
+
+  if (normCurve === 'wave') {
+    const waves = 2.5;
+    const envelope = Math.sin(clampedT * Math.PI);
+    const amp = Math.min(44, chord * 0.15) * envelope;
+    const offset = Math.sin(clampedT * Math.PI * 2 * waves) * amp;
+    return {
+      x: startX + dx * clampedT + nx * offset,
+      y: startY + dy * clampedT + ny * offset
+    };
+  }
+
   if (normCurve === 0) {
     return {
       x: startX + dx * clampedT,
@@ -70,8 +113,6 @@ export function evaluateCircularArcPoint(startX, startY, targetX, targetY, curve
 
   const midX = (startX + targetX) * 0.5;
   const midY = (startY + targetY) * 0.5;
-  const nx = -dy / chord;
-  const ny = dx / chord;
 
   const cx = midX - nx * sign * (R - absH);
   const cy = midY - ny * sign * (R - absH);
@@ -85,11 +126,11 @@ export function evaluateCircularArcPoint(startX, startY, targetX, targetY, curve
     y: cy + Math.sin(angle) * R
   };
 }
-
 function createArcEntity(ownerId, element, startX, startY, targetX, targetY, curve, isCopy = false, attachOffset = 0) {
   const normalizedCurve = normalizeArcCurve(curve);
   const chord = Math.hypot(targetX - startX, targetY - startY);
-  const arcLength = chord * (1 + 0.57 * Math.abs(normalizedCurve));
+  const curveFactor = typeof normalizedCurve === 'number' ? Math.abs(normalizedCurve) : 0.45;
+  const arcLength = chord * (1 + 0.57 * curveFactor);
 
   const speed = isCopy ? ARC_SPEED : ARC_SPEED * SOLO_SPEED_MULTIPLIER;
   const minSec = isCopy ? ARC_MIN_FLIGHT_SEC : ARC_MIN_FLIGHT_SEC * 3;
@@ -113,6 +154,7 @@ function createArcEntity(ownerId, element, startX, startY, targetX, targetY, cur
     boosted: isCopy,
     isCopy,
     attachOffset,
+    squadElements: [element],
     pairedWith: new Set(),
     trail: [{ x: startX, y: startY }]
   };
@@ -120,15 +162,39 @@ function createArcEntity(ownerId, element, startX, startY, targetX, targetY, cur
   return entity;
 }
 
-export function spawnArcBall(player, element, rawTargetX, rawTargetY, curve = ARC_CURVE_DEFAULT, now = performance.now()) {
+export function spawnElementalProjectile(
+  player,
+  element,
+  rawTargetX,
+  rawTargetY,
+  curve = ARC_CURVE_DEFAULT,
+  now = performance.now(),
+  burst = false
+) {
   if (!player || !Object.hasOwn(ELEMENT_COLORS, element)) return false;
   if (now - (lastCastAt.get(player.id) || 0) < ARC_COOLDOWN_MS) return false;
   lastCastAt.set(player.id, now);
 
   const clamped = clampArcTarget(player.x, player.y, rawTargetX, rawTargetY);
-  createArcEntity(player.id, element, player.x, player.y, clamped.x, clamped.y, curve, false, 0);
+  if (!burst) {
+    createArcEntity(player.id, element, player.x, player.y, clamped.x, clamped.y, curve, false, 0);
+    return true;
+  }
+
+  const dx = clamped.x - player.x;
+  const dy = clamped.y - player.y;
+  const dist = Math.hypot(dx, dy);
+  const baseAngle = Math.atan2(dy, dx);
+
+  for (let i = 0; i < BURST_COUNT; i++) {
+    const offsetAngle = (i - (BURST_COUNT - 1) / 2) * BURST_SPREAD_RAD;
+    const tx = player.x + Math.cos(baseAngle + offsetAngle) * dist;
+    const ty = player.y + Math.sin(baseAngle + offsetAngle) * dist;
+    createArcEntity(player.id, element, player.x, player.y, tx, ty, curve, false, 0);
+  }
   return true;
 }
+
 function triggerArcImpact(arc, now) {
   if (state.hostConn) return;
   const scene = getActiveScene();
@@ -195,7 +261,6 @@ function triggerArcImpact(arc, now) {
     }
   }
 }
-
 function boostArcSpeed(arc) {
   if (arc.boosted) return;
   arc.boosted = true;
@@ -204,37 +269,43 @@ function boostArcSpeed(arc) {
   arc.elapsed = t * arc.duration;
 }
 
-function attachCopyToHost(sourceBall, hostBall) {
+function attachSquadCopiesToHost(sourceBall, sourceSquad, hostBall) {
   const dx = hostBall.targetX - hostBall.startX;
   const dy = hostBall.targetY - hostBall.startY;
   const len = Math.hypot(dx, dy) || 1;
-  const slotIndex = hostBall.pairedWith.size;
-  const side = slotIndex % 2 === 1 ? 1 : -1;
-  const ring = Math.ceil(slotIndex / 2);
-  const offset = side * ring * 12;
+  if (!Array.isArray(hostBall.squadElements)) hostBall.squadElements = [hostBall.element];
 
-  const perpX = (-dy / len) * offset;
-  const perpY = (dx / len) * offset;
+  for (const copyElement of sourceSquad) {
+    const slotIndex = hostBall.squadElements.length;
+    hostBall.squadElements.push(copyElement);
 
-  const copy = createArcEntity(
-    sourceBall.ownerId,
-    sourceBall.element,
-    hostBall.startX + perpX,
-    hostBall.startY + perpY,
-    hostBall.targetX + perpX,
-    hostBall.targetY + perpY,
-    hostBall.curve,
-    true,
-    offset
-  );
+    const side = slotIndex % 2 === 1 ? 1 : -1;
+    const ring = Math.ceil(slotIndex / 2);
+    const offset = side * ring * 12;
 
-  const progress = Math.min(0.98, hostBall.elapsed / hostBall.duration);
-  copy.duration = hostBall.duration;
-  copy.elapsed = progress * copy.duration;
-  const pos = evaluateCircularArcPoint(copy.startX, copy.startY, copy.targetX, copy.targetY, copy.curve, progress);
-  copy.x = pos.x;
-  copy.y = pos.y;
-  copy.trail = [{ x: sourceBall.x, y: sourceBall.y }, { x: pos.x, y: pos.y }];
+    const perpX = (-dy / len) * offset;
+    const perpY = (dx / len) * offset;
+
+    const copy = createArcEntity(
+      sourceBall.ownerId,
+      copyElement,
+      hostBall.startX + perpX,
+      hostBall.startY + perpY,
+      hostBall.targetX + perpX,
+      hostBall.targetY + perpY,
+      hostBall.curve,
+      true,
+      offset
+    );
+
+    const progress = Math.min(0.98, hostBall.elapsed / hostBall.duration);
+    copy.duration = hostBall.duration;
+    copy.elapsed = progress * copy.duration;
+    const pos = evaluateCircularArcPoint(copy.startX, copy.startY, copy.targetX, copy.targetY, copy.curve, progress);
+    copy.x = pos.x;
+    copy.y = pos.y;
+    copy.trail = [{ x: sourceBall.x, y: sourceBall.y }, { x: pos.x, y: pos.y }];
+  }
 }
 
 function updateProximityCopies() {
@@ -243,12 +314,17 @@ function updateProximityCopies() {
   for (let i = 0; i < primaries.length; i++) {
     const a = primaries[i];
     if (!a.pairedWith) a.pairedWith = new Set();
+    if (!Array.isArray(a.squadElements)) a.squadElements = [a.element];
 
     for (let j = i + 1; j < primaries.length; j++) {
       const b = primaries[j];
-      if (a.element === b.element) continue;
       if (!b.pairedWith) b.pairedWith = new Set();
+      if (!Array.isArray(b.squadElements)) b.squadElements = [b.element];
       if (a.pairedWith.has(b.id) || b.pairedWith.has(a.id)) continue;
+
+      const hasDifferentElement = a.squadElements.some((el) => !b.squadElements.includes(el))
+        || b.squadElements.some((el) => !a.squadElements.includes(el));
+      if (!hasDifferentElement) continue;
 
       if (Math.hypot(a.x - b.x, a.y - b.y) <= PROXIMITY_COPY_RADIUS) {
         a.pairedWith.add(b.id);
@@ -257,8 +333,11 @@ function updateProximityCopies() {
         boostArcSpeed(a);
         boostArcSpeed(b);
 
-        attachCopyToHost(a, b);
-        attachCopyToHost(b, a);
+        const squadASnapshot = [...a.squadElements];
+        const squadBSnapshot = [...b.squadElements];
+
+        attachSquadCopiesToHost(a, squadASnapshot, b);
+        attachSquadCopiesToHost(b, squadBSnapshot, a);
       }
     }
   }
@@ -284,31 +363,47 @@ export function updateArcProjectiles(deltaSeconds, now) {
   }
 }
 
-export function drawArcTrajectory(ctx, startX, startY, rawTargetX, rawTargetY, curve) {
+export function drawArcTrajectory(ctx, startX, startY, rawTargetX, rawTargetY, curve, isBurst = false) {
   const target = clampArcTarget(startX, startY, rawTargetX, rawTargetY);
   const normCurve = normalizeArcCurve(curve);
-  const segments = 28;
+  const segments = 36;
+  const dx = target.x - startX;
+  const dy = target.y - startY;
+  const dist = Math.hypot(dx, dy);
+  const baseAngle = Math.atan2(dy, dx);
+  const offsets = isBurst ? [-BURST_SPREAD_RAD, 0, BURST_SPREAD_RAD] : Array.of(0);
 
   ctx.save();
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
-  ctx.lineWidth = 3;
-  ctx.setLineDash([7, 6]);
-  ctx.beginPath();
-  for (let i = 0; i <= segments; i++) {
-    const pt = evaluateCircularArcPoint(startX, startY, target.x, target.y, normCurve, i / segments);
-    if (i === 0) ctx.moveTo(pt.x, pt.y);
-    else ctx.lineTo(pt.x, pt.y);
-  }
-  ctx.stroke();
+  for (const off of offsets) {
+    const tx = startX + Math.cos(baseAngle + off) * dist;
+    const ty = startY + Math.sin(baseAngle + off) * dist;
 
-  ctx.setLineDash([]);
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.18)';
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.65)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(target.x, target.y, ARC_IMPACT_RADIUS, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.48)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([7, 6]);
+    ctx.beginPath();
+    for (let i = 0; i <= segments; i++) {
+      const pt = evaluateCircularArcPoint(startX, startY, tx, ty, normCurve, i / segments);
+      if (i === 0) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
+    }
+    ctx.stroke();
+
+    ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.18)';
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.65)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(tx, ty, ARC_IMPACT_RADIUS, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  const label = `${MODE_LABELS[String(normCurve)] || 'Straight Line'}${isBurst ? ' • 3x Burst' : ''}`;
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = '700 12px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(label, target.x, target.y - ARC_IMPACT_RADIUS - 8);
   ctx.restore();
 }
 
