@@ -2,7 +2,6 @@ import { ELEMENT_COLORS, PLAYER_COLORS, PLAYER_SIZE, PLAYER_HIT_RADIUS } from '.
 import { state, isPetrified, getPlayerElements, clearPlayerCharge } from '../state.js';
 import { getActiveScene, applyScene, resetPlayersForScene, resolveSceneObstacleCollisions } from '../scenes/scene-manager.js';
 import { createPlayer } from '../physics.js';
-import { updateElementCombinations, spawnVolley } from '../spells/elemental-ball.js';
 import { ARC_CURVE_DEFAULT, normalizeArcCurve } from '../spells/elemental-projectile.js';
 import { castSpellOnHost } from './spell-dispatch.js';
 import { getWorldState } from './world-sync.js';
