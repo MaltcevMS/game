@@ -1,6 +1,6 @@
 import { CANVAS_WIDTH, CANVAS_HEIGHT, ELEMENT_COLORS, ELEMENT_ORDER, DEFAULT_PLAYER_COLOR } from './config.js';
 import { DEFAULT_BINDINGS, SPELL_MAP } from './spells/spell-registry.js';
-import { ARC_CURVE_DEFAULT, normalizeArcCurve } from './spells/arc-elemental-ball.js';
+import { ARC_CURVE_DEFAULT } from './spells/arc-elemental-ball.js';
 
 function loadSavedBindings() {
   try {
@@ -16,10 +16,7 @@ function loadSavedBindings() {
 }
 
 function loadSavedArcCurve() {
-  const stored = localStorage.getItem('ea_arc_curve');
-  if (stored === null || stored === '') return ARC_CURVE_DEFAULT;
-  const parsed = Number(stored);
-  return Number.isFinite(parsed) ? normalizeArcCurve(parsed) : ARC_CURVE_DEFAULT;
+  return ARC_CURVE_DEFAULT;
 }
 
 export const state = {

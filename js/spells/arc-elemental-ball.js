@@ -18,19 +18,24 @@ const lastCastAt = new Map();
 let nextArcId = 1;
 
 export function normalizeArcCurve(value) {
-  if (!Number.isFinite(value)) return ARC_CURVE_DEFAULT;
-  if (Math.abs(value) < 0.02) return 0;
+  if (!Number.isFinite(value)) return 0;
+  if (Math.abs(value) < 0.04) return 0;
   const sign = value < 0 ? -1 : 1;
-  const mag = Math.min(ARC_CURVE_MAX, Math.abs(value));
+  const mag = Math.min(ARC_CURVE_MAX, Math.round(Math.abs(value) * 100) / 100);
   return sign * mag;
 }
 
 export function stepArcCurve(current, deltaY) {
   const dir = deltaY > 0 ? 1 : -1;
   const step = 0.15;
-  const next = Math.round((current + dir * step) * 100) / 100;
-  if (Math.abs(next) < 0.05) return 0;
-  return Math.max(-ARC_CURVE_MAX, Math.min(ARC_CURVE_MAX, next));
+  const cur = normalizeArcCurve(current);
+
+  if ((cur > 0 && dir < 0 && cur <= step + 0.01) || (cur < 0 && dir > 0 && cur >= -step - 0.01)) {
+    return 0;
+  }
+
+  const next = Math.round((cur + dir * step) * 100) / 100;
+  return normalizeArcCurve(Math.max(-ARC_CURVE_MAX, Math.min(ARC_CURVE_MAX, next)));
 }
 
 export function clampArcTarget(startX, startY, targetX, targetY) {
@@ -50,7 +55,7 @@ export function evaluateCircularArcPoint(startX, startY, targetX, targetY, curve
   if (chord < 1) return { x: startX, y: startY };
 
   const normCurve = normalizeArcCurve(curve);
-  if (Math.abs(normCurve) < 0.01) {
+  if (normCurve === 0) {
     return {
       x: startX + dx * clampedT,
       y: startY + dy * clampedT
@@ -190,56 +195,23 @@ function triggerArcImpact(arc, now) {
   }
 }
 
-function getArcHeading(arc) {
-  const trail = arc.trail || [];
-  if (trail.length >= 2) {
-    const prev = trail[Math.max(0, trail.length - 3)];
-    const last = trail[trail.length - 1];
-    const dist = Math.hypot(last.x - prev.x, last.y - prev.y);
-    if (dist > 0.5) return { x: (last.x - prev.x) / dist, y: (last.y - prev.y) / dist };
-  }
-  const dx = arc.targetX - arc.startX;
-  const dy = arc.targetY - arc.startY;
-  const len = Math.hypot(dx, dy) || 1;
-  return { x: dx / len, y: dy / len };
+function spawnMultipliedPairAlongPath(arc, mergeX, mergeY) {
+  const dx = arc.targetX - mergeX;
+  const dy = arc.targetY - mergeY;
+  const len = Math.hypot(dx, dy);
+  if (len < 4) return;
+
+  const sideOffset = 9;
+  const perpX = (-dy / len) * sideOffset;
+  const perpY = (dx / len) * sideOffset;
+
+  createArcEntity(arc.ownerId, arc.element, mergeX + perpX, mergeY + perpY, arc.targetX + perpX, arc.targetY + perpY, arc.curve, true);
+  createArcEntity(arc.ownerId, arc.element, mergeX - perpX, mergeY - perpY, arc.targetX - perpX, arc.targetY - perpY, arc.curve, true);
 }
 
 function spawnSplitWaveFromMerge(a, b, mergeX, mergeY) {
-  const dirA = getArcHeading(a);
-  const dirB = getArcHeading(b);
-  const sumX = dirA.x + dirB.x;
-  const sumY = dirA.y + dirB.y;
-  const forwardAngle = Math.hypot(sumX, sumY) > 0.05
-    ? Math.atan2(sumY, sumX)
-    : Math.atan2(dirA.y, dirA.x) + Math.PI / 2;
-
-  const distA = Math.hypot(a.targetX - mergeX, a.targetY - mergeY);
-  const distB = Math.hypot(b.targetX - mergeX, b.targetY - mergeY);
-  const travelDist = Math.max(210, Math.min(ARC_MAX_RANGE, (distA + distB) * 0.65));
-
-  const magA = Math.abs(a.curve) < 0.05 ? 0 : Math.max(0.45, Math.abs(a.curve));
-  const magB = Math.abs(b.curve) < 0.05 ? 0 : Math.max(0.45, Math.abs(b.curve));
-  const spread = (magA === 0 && magB === 0) ? 0.78 : 0.90;
-
-  const leftAngle = forwardAngle - spread;
-  const rightAngle = forwardAngle + spread;
-  const sideOffset = 8;
-
-  // Pair 1 (side-by-side a.element + b.element) flying opposite left, preserving each ball's straight/curved profile
-  const lPerpX = -Math.sin(leftAngle) * sideOffset;
-  const lPerpY = Math.cos(leftAngle) * sideOffset;
-  const leftX = mergeX + Math.cos(leftAngle) * travelDist;
-  const leftY = mergeY + Math.sin(leftAngle) * travelDist;
-  createArcEntity(a.ownerId, a.element, mergeX + lPerpX, mergeY + lPerpY, leftX + lPerpX, leftY + lPerpY, -magA, true);
-  createArcEntity(b.ownerId, b.element, mergeX - lPerpX, mergeY - lPerpY, leftX - lPerpX, leftY - lPerpY, -magB, true);
-
-  // Pair 2 (side-by-side a.element + b.element) flying opposite right, preserving each ball's straight/curved profile
-  const rPerpX = -Math.sin(rightAngle) * sideOffset;
-  const rPerpY = Math.cos(rightAngle) * sideOffset;
-  const rightX = mergeX + Math.cos(rightAngle) * travelDist;
-  const rightY = mergeY + Math.sin(rightAngle) * travelDist;
-  createArcEntity(a.ownerId, a.element, mergeX + rPerpX, mergeY + rPerpY, rightX + rPerpX, rightY + rPerpY, magA, true);
-  createArcEntity(b.ownerId, b.element, mergeX - rPerpX, mergeY - rPerpY, rightX - rPerpX, rightY - rPerpY, magB, true);
+  spawnMultipliedPairAlongPath(a, mergeX, mergeY);
+  spawnMultipliedPairAlongPath(b, mergeX, mergeY);
 }
 
 function updateProximityMerges(deltaSeconds) {
