@@ -44,7 +44,7 @@ export function watchPeerSignaling(currentPeer) {
 
 export function createPeer(id) {
   const iceServers = [
-    { urls: 'stun:https://google.com' },
+    { urls: 'stun:google.com' },
     { urls: 'stun:stun.relay.metered.ca:80' }
   ];
   const username = dom.turnUserInput?.value.trim();

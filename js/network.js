@@ -102,10 +102,12 @@ export function startHostOrJoin() {
   const currentPeer = createPeer();
   let connectionStarted = false;
   let switchedToHost = false;
+  let joinTimeout = null;
 
   const switchToHost = () => {
     if (switchedToHost) return;
     switchedToHost = true;
+    if (joinTimeout) clearTimeout(joinTimeout);
     startHosting(roomId);
   };
 
@@ -115,9 +117,14 @@ export function startHostOrJoin() {
     const connection = currentPeer.connect(roomId, { reliable: true });
     state.hostConn = connection;
 
+    joinTimeout = setTimeout(() => {
+      if (!connection.open && !switchedToHost) switchToHost();
+    }, 5000);
+
     connection.on('open', () => {
+      if (joinTimeout) clearTimeout(joinTimeout);
       state.myId = currentPeer.id;
-      const localPlayer = state.players.get('local');
+      const localPlayer = state.players.get('local') || state.players.values().next().value;
       state.players.clear();
       localPlayer.id = state.myId;
       localPlayer.name = state.playerName;
@@ -132,6 +139,7 @@ export function startHostOrJoin() {
     connection.on('data', applyWorldState);
 
     connection.on('close', () => {
+      if (joinTimeout) clearTimeout(joinTimeout);
       if (state.hostConn !== connection || switchedToHost) return;
       state.hostConn = null;
       setStatus('Disconnected from host.');
@@ -144,6 +152,7 @@ export function startHostOrJoin() {
         switchToHost();
         return;
       }
+      if (joinTimeout) clearTimeout(joinTimeout);
       setStatus(`Could not connect: ${error.type}`);
       setNetworkUiLocked(false);
       resetSession();
@@ -156,6 +165,7 @@ export function startHostOrJoin() {
       return;
     }
     if (switchedToHost) return;
+    if (joinTimeout) clearTimeout(joinTimeout);
     setStatus(`Connection error: ${error.type}`);
     if (error.type === 'network' || error.type === 'socket-error') return;
     setNetworkUiLocked(false);
