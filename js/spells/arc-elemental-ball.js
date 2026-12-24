@@ -10,8 +10,7 @@ export const ARC_CURVE_MIN = 0.0;
 export const ARC_CURVE_MAX = 1.0;
 export const ARC_CURVE_DEFAULT = 0.0;
 
-const MERGE_TRIGGER_RADIUS = 64;
-const MERGE_DURATION_SEC = 0.09;
+const PROXIMITY_COPY_RADIUS = 68;
 const SOLO_SPEED_MULTIPLIER = 1 / 3;
 
 const lastCastAt = new Map();
@@ -87,14 +86,14 @@ export function evaluateCircularArcPoint(startX, startY, targetX, targetY, curve
   };
 }
 
-function createArcEntity(ownerId, element, startX, startY, targetX, targetY, curve, isCombined = false) {
+function createArcEntity(ownerId, element, startX, startY, targetX, targetY, curve, isCopy = false, attachOffset = 0) {
   const normalizedCurve = normalizeArcCurve(curve);
   const chord = Math.hypot(targetX - startX, targetY - startY);
   const arcLength = chord * (1 + 0.57 * Math.abs(normalizedCurve));
 
-  const speed = isCombined ? ARC_SPEED : ARC_SPEED * SOLO_SPEED_MULTIPLIER;
-  const minSec = isCombined ? ARC_MIN_FLIGHT_SEC : ARC_MIN_FLIGHT_SEC * 3;
-  const maxSec = isCombined ? ARC_MAX_FLIGHT_SEC : ARC_MAX_FLIGHT_SEC * 3;
+  const speed = isCopy ? ARC_SPEED : ARC_SPEED * SOLO_SPEED_MULTIPLIER;
+  const minSec = isCopy ? ARC_MIN_FLIGHT_SEC : ARC_MIN_FLIGHT_SEC * 3;
+  const maxSec = isCopy ? ARC_MAX_FLIGHT_SEC : ARC_MAX_FLIGHT_SEC * 3;
   const duration = Math.max(minSec, Math.min(maxSec, arcLength / speed));
 
   const id = `arc-${ownerId}-${nextArcId++}`;
@@ -111,8 +110,10 @@ function createArcEntity(ownerId, element, startX, startY, targetX, targetY, cur
     y: startY,
     elapsed: 0,
     duration,
-    canSplit: !isCombined,
-    mergeState: null,
+    boosted: isCopy,
+    isCopy,
+    attachOffset,
+    pairedWith: new Set(),
     trail: [{ x: startX, y: startY }]
   };
   state.arcProjectiles.set(id, entity);
@@ -125,7 +126,7 @@ export function spawnArcBall(player, element, rawTargetX, rawTargetY, curve = AR
   lastCastAt.set(player.id, now);
 
   const clamped = clampArcTarget(player.x, player.y, rawTargetX, rawTargetY);
-  createArcEntity(player.id, element, player.x, player.y, clamped.x, clamped.y, curve, false);
+  createArcEntity(player.id, element, player.x, player.y, clamped.x, clamped.y, curve, false, 0);
   return true;
 }
 function triggerArcImpact(arc, now) {
@@ -195,90 +196,78 @@ function triggerArcImpact(arc, now) {
   }
 }
 
-function spawnMultipliedPairAlongPath(arc, mergeX, mergeY) {
-  const dx = arc.targetX - mergeX;
-  const dy = arc.targetY - mergeY;
-  const len = Math.hypot(dx, dy);
-  if (len < 4) return;
-
-  const sideOffset = 9;
-  const perpX = (-dy / len) * sideOffset;
-  const perpY = (dx / len) * sideOffset;
-
-  createArcEntity(arc.ownerId, arc.element, mergeX + perpX, mergeY + perpY, arc.targetX + perpX, arc.targetY + perpY, arc.curve, true);
-  createArcEntity(arc.ownerId, arc.element, mergeX - perpX, mergeY - perpY, arc.targetX - perpX, arc.targetY - perpY, arc.curve, true);
+function boostArcSpeed(arc) {
+  if (arc.boosted) return;
+  arc.boosted = true;
+  const t = Math.min(0.99, arc.elapsed / arc.duration);
+  arc.duration *= SOLO_SPEED_MULTIPLIER;
+  arc.elapsed = t * arc.duration;
 }
 
-function updateProximityMerges(deltaSeconds) {
-  const candidates = Array.from(state.arcProjectiles.values()).filter((a) => a.canSplit && !a.mergeState);
-  const visited = new Set();
+function attachCopyToHost(sourceBall, hostBall) {
+  const dx = hostBall.targetX - hostBall.startX;
+  const dy = hostBall.targetY - hostBall.startY;
+  const len = Math.hypot(dx, dy) || 1;
+  const slotIndex = hostBall.pairedWith.size;
+  const side = slotIndex % 2 === 1 ? 1 : -1;
+  const ring = Math.ceil(slotIndex / 2);
+  const offset = side * ring * 12;
 
-  for (const seed of candidates) {
-    if (visited.has(seed.id)) continue;
-    const cluster = [];
-    const queue = [seed];
-    visited.add(seed.id);
+  const perpX = (-dy / len) * offset;
+  const perpY = (dx / len) * offset;
 
-    while (queue.length > 0) {
-      const cur = queue.shift();
-      cluster.push(cur);
-      for (const other of candidates) {
-        if (visited.has(other.id)) continue;
-        if (Math.hypot(cur.x - other.x, cur.y - other.y) <= MERGE_TRIGGER_RADIUS) {
-          visited.add(other.id);
-          queue.push(other);
-        }
-      }
-    }
+  const copy = createArcEntity(
+    sourceBall.ownerId,
+    sourceBall.element,
+    hostBall.startX + perpX,
+    hostBall.startY + perpY,
+    hostBall.targetX + perpX,
+    hostBall.targetY + perpY,
+    hostBall.curve,
+    true,
+    offset
+  );
 
-    if (cluster.length < 2) continue;
-    const distinctElements = new Set(cluster.map((c) => c.element));
-    if (distinctElements.size < 2) continue;
+  const progress = Math.min(0.98, hostBall.elapsed / hostBall.duration);
+  copy.duration = hostBall.duration;
+  copy.elapsed = progress * copy.duration;
+  const pos = evaluateCircularArcPoint(copy.startX, copy.startY, copy.targetX, copy.targetY, copy.curve, progress);
+  copy.x = pos.x;
+  copy.y = pos.y;
+  copy.trail = [{ x: sourceBall.x, y: sourceBall.y }, { x: pos.x, y: pos.y }];
+}
 
-    const mergeX = cluster.reduce((sum, c) => sum + c.x, 0) / cluster.length;
-    const mergeY = cluster.reduce((sum, c) => sum + c.y, 0) / cluster.length;
-    const memberIds = cluster.map((c) => c.id);
+function updateProximityCopies() {
+  const primaries = Array.from(state.arcProjectiles.values()).filter((a) => !a.isCopy);
 
-    cluster.forEach((member, idx) => {
-      member.mergeState = {
-        memberIds,
-        isPrimary: idx === 0,
-        fromX: member.x,
-        fromY: member.y,
-        mergeX,
-        mergeY,
-        elapsed: 0
-      };
-    });
-  }
+  for (let i = 0; i < primaries.length; i++) {
+    const a = primaries[i];
+    if (!a.pairedWith) a.pairedWith = new Set();
 
-  for (const [id, arc] of state.arcProjectiles) {
-    if (!arc.mergeState) continue;
-    const ms = arc.mergeState;
-    ms.elapsed += deltaSeconds;
-    const t = Math.min(1, ms.elapsed / MERGE_DURATION_SEC);
-    arc.x = ms.fromX + (ms.mergeX - ms.fromX) * t;
-    arc.y = ms.fromY + (ms.mergeY - ms.fromY) * t;
-    arc.trail.push({ x: arc.x, y: arc.y });
-    if (arc.trail.length > 16) arc.trail.shift();
+    for (let j = i + 1; j < primaries.length; j++) {
+      const b = primaries[j];
+      if (a.element === b.element) continue;
+      if (!b.pairedWith) b.pairedWith = new Set();
+      if (a.pairedWith.has(b.id) || b.pairedWith.has(a.id)) continue;
 
-    if (t >= 1) {
-      if (ms.isPrimary) {
-        for (const memberId of ms.memberIds) {
-          const member = state.arcProjectiles.get(memberId);
-          if (member) spawnMultipliedPairAlongPath(member, ms.mergeX, ms.mergeY);
-        }
-      }
-      for (const memberId of ms.memberIds) {
-        state.arcProjectiles.delete(memberId);
+      if (Math.hypot(a.x - b.x, a.y - b.y) <= PROXIMITY_COPY_RADIUS) {
+        a.pairedWith.add(b.id);
+        b.pairedWith.add(a.id);
+
+        boostArcSpeed(a);
+        boostArcSpeed(b);
+
+        attachCopyToHost(a, b);
+        attachCopyToHost(b, a);
       }
     }
   }
 }
 
 export function updateArcProjectiles(deltaSeconds, now) {
+  updateProximityCopies();
+
   for (const [id, arc] of state.arcProjectiles) {
-    if (arc.mergeState) continue;
     arc.elapsed += deltaSeconds;
     const t = Math.min(1, arc.elapsed / arc.duration);
     const pos = evaluateCircularArcPoint(arc.startX, arc.startY, arc.targetX, arc.targetY, arc.curve, t);
@@ -293,8 +282,6 @@ export function updateArcProjectiles(deltaSeconds, now) {
       state.arcProjectiles.delete(id);
     }
   }
-
-  updateProximityMerges(deltaSeconds);
 }
 
 export function drawArcTrajectory(ctx, startX, startY, rawTargetX, rawTargetY, curve) {
