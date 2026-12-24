@@ -1,13 +1,9 @@
 import { PEER_SERVER_HOST } from '../config.js';
 import { state } from '../state.js';
-import { dom, setStatus } from '../ui.js';
+import { setStatus } from '../ui.js';
 
 export let peer = null;
 let peerReconnectTimer = null;
-
-export function hasTurnCredentials() {
-  return Boolean(dom.turnUserInput?.value.trim() && dom.turnPassInput?.value.trim());
-}
 
 export function send(connection, message) {
   if (connection && connection.open) connection.send(message);
@@ -43,26 +39,11 @@ export function watchPeerSignaling(currentPeer) {
 }
 
 export function createPeer(id) {
-  const iceServers = [
-    { urls: 'stun:google.com' },
-    { urls: 'stun:stun.relay.metered.ca:80' }
-  ];
-  const username = dom.turnUserInput?.value.trim();
-  const credential = dom.turnPassInput?.value.trim();
-  if (username && credential) {
-    iceServers.push(
-      { urls: 'turn:global.relay.metered.ca:80', username, credential },
-      { urls: 'turn:global.relay.metered.ca:80?transport=tcp', username, credential },
-      { urls: 'turn:global.relay.metered.ca:443', username, credential },
-      { urls: 'turns:global.relay.metered.ca:443?transport=tcp', username, credential }
-    );
-  }
   const options = {
     host: PEER_SERVER_HOST,
     port: 443,
     path: '/',
-    secure: true,
-    config: { iceServers }
+    secure: true
   };
   peer = id ? new Peer(id, options) : new Peer(options);
   watchPeerSignaling(peer);
