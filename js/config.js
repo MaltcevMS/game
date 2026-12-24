@@ -26,7 +26,7 @@ export const ARC_MIN_FLIGHT_SEC = 0.35;
 export const ARC_MAX_FLIGHT_SEC = 1.15;
 export const ARC_MAX_RANGE = 520;
 export const ARC_PEAK_HEIGHT = 115;
-export const ARC_IMPACT_RADIUS = 56;
+export const ARC_IMPACT_RADIUS = 14;
 export const ARC_COOLDOWN_MS = 500;
 
 export const BURST_COUNT = 3;

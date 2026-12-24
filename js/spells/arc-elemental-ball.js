@@ -1,6 +1,6 @@
 import {
   ELEMENT_COLORS, ARC_SPEED, ARC_MIN_FLIGHT_SEC, ARC_MAX_FLIGHT_SEC,
-  ARC_MAX_RANGE, ARC_IMPACT_RADIUS, ARC_COOLDOWN_MS
+  ARC_MAX_RANGE, ARC_IMPACT_RADIUS, ARC_COOLDOWN_MS, PROJECTILE_RADIUS
 } from '../config.js';
 import { state } from '../state.js';
 import { getActiveScene } from '../scenes/scene-manager.js';
@@ -9,8 +9,8 @@ export const ARC_CURVE_MIN = 0.10;
 export const ARC_CURVE_MAX = 1.0;
 export const ARC_CURVE_DEFAULT = 0.65;
 
-const MERGE_TRIGGER_RADIUS = 58;
-const MERGE_DURATION_SEC = 0.09;
+const MERGE_TRIGGER_RADIUS = 28;
+const MERGE_DURATION_SEC = 0.06;
 const SOLO_SPEED_MULTIPLIER = 1 / 3;
 
 const lastCastAt = new Map();
@@ -81,7 +81,6 @@ function createArcEntity(ownerId, element, startX, startY, targetX, targetY, cur
   const chord = Math.hypot(targetX - startX, targetY - startY);
   const arcLength = chord * (1 + 0.57 * Math.abs(normalizedCurve));
 
-  // Uncombined solo orbs fly 3x slower; combined split orbs fly at full ARC_SPEED
   const speed = isCombined ? ARC_SPEED : ARC_SPEED * SOLO_SPEED_MULTIPLIER;
   const minSec = isCombined ? ARC_MIN_FLIGHT_SEC : ARC_MIN_FLIGHT_SEC * 3;
   const maxSec = isCombined ? ARC_MAX_FLIGHT_SEC : ARC_MAX_FLIGHT_SEC * 3;
@@ -118,65 +117,69 @@ export function spawnArcBall(player, element, rawTargetX, rawTargetY, curve = AR
   createArcEntity(player.id, element, player.x, player.y, clamped.x, clamped.y, curve, false);
   return true;
 }
+
 function triggerArcImpact(arc, now) {
+  if (state.hostConn) return;
   const scene = getActiveScene();
+  const hitRadius = ARC_IMPACT_RADIUS;
 
-  if (scene.boss && Math.hypot(arc.targetX - scene.boss.x, arc.targetY - scene.boss.y) <= ARC_IMPACT_RADIUS + scene.boss.radius) {
-    if (typeof scene.onBossHit === 'function') scene.onBossHit(arc.element, arc.targetX, arc.targetY, now);
-    else if (typeof scene.damageBoss === 'function') scene.damageBoss(1, arc.element, arc.targetX, arc.targetY, now);
-    else if (typeof scene.boss.hp === 'number') scene.boss.hp = Math.max(0, scene.boss.hp - 1);
+  const projLike = {
+    id: arc.id,
+    x: arc.targetX,
+    y: arc.targetY,
+    vx: arc.targetX - arc.startX,
+    vy: arc.targetY - arc.startY,
+    element: arc.element,
+    radius: hitRadius
+  };
 
-    state.floatingDamage.set(`dmg-${arc.id}`, {
-      id: `dmg-${arc.id}`, element: arc.element, x: arc.targetX, y: arc.targetY, startTime: now, duration: 900
-    });
+  let closestTarget = null;
+  let closestDist = Infinity;
+  for (const t of scene.targets || []) {
+    const dist = Math.hypot(arc.targetX - t.x, arc.targetY - t.y);
+    if (dist <= (t.radius ?? 26) + hitRadius && dist < closestDist) {
+      closestTarget = t;
+      closestDist = dist;
+    }
   }
 
-  const dummyList = Array.isArray(scene.dummies)
-    ? scene.dummies
-    : scene.dummies instanceof Map ? Array.from(scene.dummies.values()) : [];
+  if (closestTarget) {
+    scene.onProjectileHitTarget?.(closestTarget, projLike, now);
+    const hitId = `${arc.id}:${++state.bossHitCount}`;
+    state.floatingDamage.set(hitId, {
+      id: hitId,
+      element: arc.element,
+      x: arc.targetX,
+      y: arc.targetY,
+      startTime: now,
+      duration: 900
+    });
+    return;
+  }
 
-  for (const dummy of dummyList) {
-    const dummyRadius = dummy.radius ?? 26;
-    if (Math.hypot(arc.targetX - dummy.x, arc.targetY - dummy.y) <= ARC_IMPACT_RADIUS + dummyRadius) {
-      if (typeof scene.onDummyHit === 'function') scene.onDummyHit(dummy, arc.element, now);
-      else {
-        dummy.damage = (dummy.damage || 0) + 1;
-        dummy.totalDamage = (dummy.totalDamage || 0) + 1;
-        dummy.hitCount = (dummy.hitCount || 0) + 1;
-        dummy.hitUntil = now + 180;
-      }
-      state.floatingDamage.set(`dmg-${arc.id}-${dummy.id || dummy.x}`, {
-        id: `dmg-${arc.id}-${dummy.id || dummy.x}`, element: arc.element, x: dummy.x, y: dummy.y, startTime: now, duration: 900
+  const boss = scene.boss;
+  if (boss && Math.hypot(arc.targetX - boss.x, arc.targetY - boss.y) <= boss.radius + hitRadius) {
+    const blocked = scene.onProjectileHitBoss?.(projLike, now);
+    if (!blocked) {
+      const hitId = `${arc.id}:${++state.bossHitCount}`;
+      state.floatingDamage.set(hitId, {
+        id: hitId,
+        element: arc.element,
+        x: arc.targetX,
+        y: arc.targetY,
+        startTime: now,
+        duration: 900
       });
     }
   }
 }
 
-function spawnSplitWaveFromMerge(a, b, mergeX, mergeY) {
-  const avgTargetX = (a.targetX + b.targetX) * 0.5;
-  const avgTargetY = (a.targetY + b.targetY) * 0.5;
-  const baseAngle = Math.atan2(avgTargetY - mergeY, avgTargetX - mergeX);
-  const forwardDist = Math.max(170, Math.hypot(avgTargetX - mergeX, avgTargetY - mergeY));
-  const mag = Math.max(0.75, Math.min(ARC_CURVE_MAX, (Math.abs(a.curve) + Math.abs(b.curve)) * 0.5));
+function refireFromImpactPoint(a, b, impactX, impactY) {
+  const targetA = clampArcTarget(impactX, impactY, a.targetX, a.targetY);
+  const targetB = clampArcTarget(impactX, impactY, b.targetX, b.targetY);
 
-  const leftAngle = baseAngle - 0.36;
-  const leftX1 = mergeX + Math.cos(leftAngle - 0.06) * forwardDist;
-  const leftY1 = mergeY + Math.sin(leftAngle - 0.06) * forwardDist;
-  const leftX2 = mergeX + Math.cos(leftAngle + 0.06) * (forwardDist * 0.92);
-  const leftY2 = mergeY + Math.sin(leftAngle + 0.06) * (forwardDist * 0.92);
-
-  const rightAngle = baseAngle + 0.36;
-  const rightX1 = mergeX + Math.cos(rightAngle + 0.06) * forwardDist;
-  const rightY1 = mergeY + Math.sin(rightAngle + 0.06) * forwardDist;
-  const rightX2 = mergeX + Math.cos(rightAngle - 0.06) * (forwardDist * 0.92);
-  const rightY2 = mergeY + Math.sin(rightAngle - 0.06) * (forwardDist * 0.92);
-
-  // isCombined = true -> flies at full ARC_SPEED (3x faster than solo)
-  createArcEntity(a.ownerId, a.element, mergeX, mergeY, leftX1, leftY1, -mag, true);
-  createArcEntity(b.ownerId, b.element, mergeX, mergeY, leftX2, leftY2, -Math.max(ARC_CURVE_MIN, mag - 0.12), true);
-
-  createArcEntity(a.ownerId, a.element, mergeX, mergeY, rightX1, rightY1, mag, true);
-  createArcEntity(b.ownerId, b.element, mergeX, mergeY, rightX2, rightY2, Math.max(ARC_CURVE_MIN, mag - 0.12), true);
+  createArcEntity(a.ownerId, a.element, impactX, impactY, targetA.x, targetA.y, a.curve, true);
+  createArcEntity(b.ownerId, b.element, impactX, impactY, targetB.x, targetB.y, b.curve, true);
 }
 
 function updateProximityMerges(deltaSeconds) {
@@ -215,7 +218,7 @@ function updateProximityMerges(deltaSeconds) {
       state.arcProjectiles.delete(id);
       if (partner) state.arcProjectiles.delete(partner.id);
       if (ms.isPrimary && partner) {
-        spawnSplitWaveFromMerge(arc, partner, ms.mergeX, ms.mergeY);
+        refireFromImpactPoint(arc, partner, ms.mergeX, ms.mergeY);
       }
     }
   }
@@ -260,8 +263,8 @@ export function drawArcTrajectory(ctx, startX, startY, rawTargetX, rawTargetY, c
   ctx.stroke();
 
   ctx.setLineDash([]);
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.14)';
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.48)';
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.18)';
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.65)';
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.arc(target.x, target.y, ARC_IMPACT_RADIUS, 0, Math.PI * 2);
@@ -296,7 +299,7 @@ export function drawArcProjectiles(ctx) {
     ctx.strokeStyle = '#f8fafc';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(arc.x, arc.y, 10, 0, Math.PI * 2);
+    ctx.arc(arc.x, arc.y, PROJECTILE_RADIUS, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.restore();
