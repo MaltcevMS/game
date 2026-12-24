@@ -1,9 +1,10 @@
 import {
   ELEMENT_COLORS, ARC_SPEED, ARC_MIN_FLIGHT_SEC, ARC_MAX_FLIGHT_SEC,
-  ARC_MAX_RANGE, ARC_IMPACT_RADIUS, ARC_COOLDOWN_MS, PROJECTILE_RADIUS
+  ARC_MAX_RANGE, ARC_IMPACT_RADIUS, ARC_COOLDOWN_MS, PROJECTILE_RADIUS, PLAYER_HIT_RADIUS
 } from '../config.js';
 import { state } from '../state.js';
 import { getActiveScene } from '../scenes/scene-manager.js';
+import { damagePvpPlayer, hitPvpPropAt } from '../scenes/pvp-arena.js';
 
 export const ARC_CURVE_MIN = 0.10;
 export const ARC_CURVE_MAX = 1.0;
@@ -117,11 +118,21 @@ export function spawnArcBall(player, element, rawTargetX, rawTargetY, curve = AR
   createArcEntity(player.id, element, player.x, player.y, clamped.x, clamped.y, curve, false);
   return true;
 }
-
 function triggerArcImpact(arc, now) {
   if (state.hostConn) return;
   const scene = getActiveScene();
   const hitRadius = ARC_IMPACT_RADIUS;
+
+  if (state.activeSceneId === 'pvp-arena') {
+    hitPvpPropAt(arc.targetX, arc.targetY, hitRadius, arc.element, now);
+    for (const p of state.players.values()) {
+      if (p.id !== arc.ownerId && !(p.deadUntil > now)
+        && Math.hypot(arc.targetX - p.x, arc.targetY - p.y) <= PLAYER_HIT_RADIUS + hitRadius) {
+        damagePvpPlayer(p, arc.ownerId, arc.element, arc.targetX, arc.targetY, now, 1);
+        return;
+      }
+    }
+  }
 
   const projLike = {
     id: arc.id,

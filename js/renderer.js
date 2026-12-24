@@ -56,16 +56,35 @@ function drawHoverNameplate(ctx, player) {
 }
 
 function drawPlayer(ctx, player, now) {
+  const dead = player.deadUntil > now;
   const petrified = isPetrified(player, now);
   const hit = player.hitUntil > now;
   const baseColor = player.color || DEFAULT_PLAYER_COLOR;
 
   ctx.save();
+  if (dead) ctx.globalAlpha = 0.28;
   ctx.translate(player.x, player.y);
   ctx.rotate(player.angle);
   ctx.fillStyle = petrified ? '#6c757d' : hit ? '#ff4d6d' : baseColor;
   ctx.fillRect(-PLAYER_SIZE / 2, -PLAYER_SIZE / 2, PLAYER_SIZE, PLAYER_SIZE);
   ctx.restore();
+
+  if (dead) {
+    ctx.fillStyle = '#facc15';
+    ctx.font = '700 13px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`RESPAWN ${((player.deadUntil - now) / 1000).toFixed(1)}s`, player.x, player.y - PLAYER_SIZE / 2 - 10);
+    return;
+  }
+
+  if (state.activeSceneId === 'pvp-arena' && player.id !== state.myId) {
+    const barW = PLAYER_SIZE + 6;
+    const hpRatio = Math.max(0, Math.min(1, (player.hp ?? 10) / 10));
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(player.x - barW / 2, player.y - PLAYER_SIZE / 2 - 12, barW, 5);
+    ctx.fillStyle = '#22c55e';
+    ctx.fillRect(player.x - barW / 2, player.y - PLAYER_SIZE / 2 - 12, barW * hpRatio, 5);
+  }
 
   if (petrified) {
     ctx.strokeStyle = '#dee2e6';
@@ -85,7 +104,6 @@ function drawPlayer(ctx, player, now) {
 
   if (isMouseOverPlayer(player)) drawHoverNameplate(ctx, player);
 }
-
 function drawFloatingDamage(ctx, now) {
   for (const hit of state.floatingDamage.values()) {
     const progress = Math.max(0, Math.min(1, (now - hit.startTime) / hit.duration));
@@ -152,6 +170,7 @@ export function renderFrame(ctx, canvas, now) {
   drawCones(ctx, now);
 
   for (const player of state.players.values()) {
+    if (player.deadUntil > now) continue;
     const chargeRatio = player.id === state.myId
       ? currentChargeRatio(now)
       : player.isCharging ? player.chargeRatio : 0;

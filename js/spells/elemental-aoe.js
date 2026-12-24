@@ -2,6 +2,7 @@ import { AOE_RADIUS, AOE_DURATION_MS, AOE_COOLDOWN_MS, ELEMENT_COLORS, PLAYER_HI
 import { state, isPetrified } from '../state.js';
 import { getActiveScene } from '../scenes/scene-manager.js';
 import { dealSpellDamage, applyElementStatus } from './status-effects.js';
+import { damagePvpPlayer, hitPvpPropAt } from '../scenes/pvp-arena.js';
 
 export function canCastAoe(player, now = performance.now()) {
   if (!player || isPetrified(player, now)) return false;
@@ -57,6 +58,10 @@ export function spawnAoe(
 function applyZoneImpact(aoeId, ownerId, element, x, y, radius, now, initialHit, rootedSet = null) {
   const scene = getActiveScene();
 
+  if (state.activeSceneId === 'pvp-arena') {
+    hitPvpPropAt(x, y, radius, element, now);
+  }
+
   for (const target of scene.targets || []) {
     if (Math.hypot(x - target.x, y - target.y) <= radius + target.radius) {
       if (initialHit || element === 'fire') {
@@ -81,6 +86,9 @@ function applyZoneImpact(aoeId, ownerId, element, x, y, radius, now, initialHit,
   for (const other of state.players.values()) {
     if (other.id === ownerId) continue;
     if (Math.hypot(x - other.x, y - other.y) <= radius + PLAYER_HIT_RADIUS) {
+      if (state.activeSceneId === 'pvp-arena' && (initialHit || element === 'fire')) {
+        damagePvpPlayer(other, ownerId, element, other.x, other.y, now, 1);
+      }
       if (element === 'water') applyElementStatus(other, 'water', now, { slowMs: 1200 });
       if (element === 'earth' && rootedSet && !rootedSet.has(other.id)) {
         rootedSet.add(other.id);

@@ -1,9 +1,10 @@
 import {
-  PLAYER_SIZE, PROJECTILE_RADIUS, MAX_CHARGE_RADIUS,
+  PLAYER_SIZE, PLAYER_HIT_RADIUS, PROJECTILE_RADIUS, MAX_CHARGE_RADIUS,
   PROJECTILE_SPEED, PROJECTILE_LIFETIME, ELEMENT_COLORS, ELEMENT_ORDER
 } from '../config.js';
 import { state, currentChargeRatio, getPlayerElements } from '../state.js';
 import { getActiveScene } from '../scenes/scene-manager.js';
+import { damagePvpPlayer, hitPvpPropAt } from '../scenes/pvp-arena.js';
 
 export function updateLocalChargeState(now) {
   const player = state.players.get(state.myId);
@@ -67,6 +68,7 @@ export function spawnProjectile(player, element, angle, chargeRatio, volleyIndex
 
   state.projectiles.set(id, {
     id,
+    ownerId: player.id,
     x: originX,
     y: originY,
     originX,
@@ -94,7 +96,6 @@ export function spawnVolley(player, elements, angle, chargeRatio) {
   });
   return spawned;
 }
-
 export function updateProjectiles(deltaSeconds, now) {
   const scene = getActiveScene();
   const boss = scene.boss;
@@ -112,9 +113,25 @@ export function updateProjectiles(deltaSeconds, now) {
       proj.y += proj.vy * deltaSeconds;
     }
 
+    if (!state.hostConn && hitPvpPropAt(proj.x, proj.y, proj.radius, proj.element, now)) {
+      state.projectiles.delete(id);
+      continue;
+    }
+
     if (scene.obstacles.some((obs) => Math.hypot(proj.x - obs.x, proj.y - obs.y) <= obs.radius + proj.radius)) {
       state.projectiles.delete(id);
       continue;
+    }
+
+    if (!state.hostConn && state.activeSceneId === 'pvp-arena') {
+      const hitPlayer = Array.from(state.players.values()).find(
+        (p) => p.id !== proj.ownerId && !(p.deadUntil > now) && Math.hypot(proj.x - p.x, proj.y - p.y) <= PLAYER_HIT_RADIUS + proj.radius
+      );
+      if (hitPlayer) {
+        damagePvpPlayer(hitPlayer, proj.ownerId, proj.element, proj.x, proj.y, now, 1);
+        state.projectiles.delete(id);
+        continue;
+      }
     }
 
     const hitTarget = !state.hostConn && (scene.targets || []).find(

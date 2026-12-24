@@ -1,16 +1,17 @@
 import {
-  PLAYER_SIZE, BEAM_RADIUS, BEAM_TICK_MS,
+  PLAYER_SIZE, PLAYER_HIT_RADIUS, BEAM_RADIUS, BEAM_TICK_MS,
   BEAM_WAVE_AMPLITUDE, BEAM_WAVE_WAVELENGTH, BEAM_WAVE_SPEED,
   ELEMENT_COLORS
 } from '../config.js';
 import { state, isPetrified } from '../state.js';
 import { getActiveScene } from '../scenes/scene-manager.js';
+import { damagePvpPlayer, hitPvpPropAt } from '../scenes/pvp-arena.js';
 
 export function updateLocalBeamState(now) {
   const player = state.players.get(state.myId);
   if (!player) return;
   player.beamElement = state.selectedElement;
-  player.isBeaming = state.isBeaming && !isPetrified(player, now);
+  player.isBeaming = state.isBeaming && !isPetrified(player, now) && !(player.deadUntil > now);
 }
 
 function rayCircleDistance(ox, oy, dx, dy, cx, cy, radius) {
@@ -37,10 +38,12 @@ function rayBoundsDistance(ox, oy, dx, dy, width, height) {
   return Math.max(0, minT);
 }
 
-function traceBeamRay(ox, oy, dx, dy, scene) {
+function traceBeamRay(ox, oy, dx, dy, scene, ownerId, now) {
   let bestDist = rayBoundsDistance(ox, oy, dx, dy, scene.width, scene.height);
   let hitBoss = false;
   let hitTarget = null;
+  let hitPlayer = null;
+  let hitObstacle = false;
 
   for (const obs of scene.obstacles) {
     const dist = rayCircleDistance(ox, oy, dx, dy, obs.x, obs.y, obs.radius + BEAM_RADIUS);
@@ -48,6 +51,8 @@ function traceBeamRay(ox, oy, dx, dy, scene) {
       bestDist = dist;
       hitBoss = false;
       hitTarget = null;
+      hitPlayer = null;
+      hitObstacle = true;
     }
   }
 
@@ -57,6 +62,8 @@ function traceBeamRay(ox, oy, dx, dy, scene) {
       bestDist = dist;
       hitBoss = false;
       hitTarget = target;
+      hitPlayer = null;
+      hitObstacle = false;
     }
   }
 
@@ -66,6 +73,22 @@ function traceBeamRay(ox, oy, dx, dy, scene) {
       bestDist = dist;
       hitBoss = true;
       hitTarget = null;
+      hitPlayer = null;
+      hitObstacle = false;
+    }
+  }
+
+  if (state.activeSceneId === 'pvp-arena') {
+    for (const p of state.players.values()) {
+      if (p.id === ownerId || p.deadUntil > now) continue;
+      const dist = rayCircleDistance(ox, oy, dx, dy, p.x, p.y, PLAYER_HIT_RADIUS + BEAM_RADIUS);
+      if (dist !== null && dist < bestDist) {
+        bestDist = dist;
+        hitBoss = false;
+        hitTarget = null;
+        hitPlayer = p;
+        hitObstacle = false;
+      }
     }
   }
 
@@ -74,7 +97,9 @@ function traceBeamRay(ox, oy, dx, dy, scene) {
     endY: oy + dy * bestDist,
     distance: bestDist,
     hitBoss,
-    hitTarget
+    hitTarget,
+    hitPlayer,
+    hitObstacle
   };
 }
 
@@ -96,7 +121,6 @@ function intersectSegments(ax, ay, bx, by, cx, cy, dx, dy) {
   }
   return null;
 }
-
 export function computeBeams(now = performance.now()) {
   const scene = getActiveScene();
   const segments = [];
@@ -104,7 +128,7 @@ export function computeBeams(now = performance.now()) {
 
   for (const player of state.players.values()) {
     const active = player.id === state.myId ? state.isBeaming : player.isBeaming;
-    if (!active || isPetrified(player, now)) continue;
+    if (!active || isPetrified(player, now) || player.deadUntil > now) continue;
     const element = player.id === state.myId ? state.selectedElement : player.beamElement;
     if (!Object.hasOwn(ELEMENT_COLORS, element)) continue;
 
@@ -112,9 +136,10 @@ export function computeBeams(now = performance.now()) {
     const dy = Math.sin(player.angle);
     const startX = player.x + dx * (PLAYER_SIZE / 2);
     const startY = player.y + dy * (PLAYER_SIZE / 2);
-    const trace = traceBeamRay(startX, startY, dx, dy, scene);
+    const trace = traceBeamRay(startX, startY, dx, dy, scene, player.id, now);
 
     segments.push({
+      ownerId: player.id,
       startX,
       startY,
       endX: trace.endX,
@@ -124,6 +149,8 @@ export function computeBeams(now = performance.now()) {
       elements: [element],
       hitBoss: trace.hitBoss,
       hitTarget: trace.hitTarget,
+      hitPlayer: trace.hitPlayer,
+      hitObstacle: trace.hitObstacle,
       merged: false
     });
   }
@@ -158,12 +185,16 @@ export function computeBeams(now = performance.now()) {
       a.endY = y;
       a.hitBoss = false;
       a.hitTarget = null;
+      a.hitPlayer = null;
+      a.hitObstacle = false;
       a.merged = true;
 
       b.endX = x;
       b.endY = y;
       b.hitBoss = false;
       b.hitTarget = null;
+      b.hitPlayer = null;
+      b.hitObstacle = false;
       b.merged = true;
 
       const combinedElements = [...a.elements, ...b.elements];
@@ -175,8 +206,9 @@ export function computeBeams(now = performance.now()) {
       if (sumLen > 0.05) {
         const ndx = sumX / sumLen;
         const ndy = sumY / sumLen;
-        const trace = traceBeamRay(x, y, ndx, ndy, scene);
+        const trace = traceBeamRay(x, y, ndx, ndy, scene, a.ownerId, now);
         segments.push({
+          ownerId: a.ownerId,
           startX: x,
           startY: y,
           endX: trace.endX,
@@ -186,6 +218,8 @@ export function computeBeams(now = performance.now()) {
           elements: combinedElements,
           hitBoss: trace.hitBoss,
           hitTarget: trace.hitTarget,
+          hitPlayer: trace.hitPlayer,
+          hitObstacle: trace.hitObstacle,
           merged: false
         });
       }
@@ -201,7 +235,7 @@ export function updateBeams(now) {
   if (now - state.lastBeamTickAt < BEAM_TICK_MS) return;
 
   const { segments } = computeBeams(now);
-  const hittingSegments = segments.filter((seg) => seg.hitBoss || seg.hitTarget);
+  const hittingSegments = segments.filter((seg) => seg.hitBoss || seg.hitTarget || seg.hitPlayer || seg.hitObstacle);
   if (!hittingSegments.length) return;
 
   state.lastBeamTickAt = now;
@@ -212,6 +246,16 @@ export function updateBeams(now) {
       const offset = (idx - (seg.elements.length - 1) / 2) * 14;
       const hitX = seg.endX - seg.dy * offset;
       const hitY = seg.endY + seg.dx * offset;
+
+      if (seg.hitObstacle) {
+        hitPvpPropAt(hitX, hitY, BEAM_RADIUS + 4, element, now);
+        return;
+      }
+      if (seg.hitPlayer) {
+        damagePvpPlayer(seg.hitPlayer, seg.ownerId, element, hitX, hitY, now, 1);
+        return;
+      }
+
       const blocked = seg.hitBoss
         ? scene.onProjectileHitBoss?.({ element, x: hitX, y: hitY }, now)
         : scene.onProjectileHitTarget?.(seg.hitTarget, { element, x: hitX, y: hitY }, now);
@@ -274,7 +318,7 @@ export function drawBeams(ctx, now) {
       ctx.stroke();
     });
 
-    if (seg.hitBoss || seg.hitTarget) {
+    if (seg.hitBoss || seg.hitTarget || seg.hitPlayer) {
       ctx.globalAlpha = 0.85;
       ctx.fillStyle = seg.elements.length > 1 ? '#f8fafc' : ELEMENT_COLORS[seg.elements[0]];
       ctx.beginPath();

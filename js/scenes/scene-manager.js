@@ -4,8 +4,9 @@ import { arenaScene } from './arena-scene.js';
 import { gorgonaScene } from './gorgona-scene.js';
 import { radialStrikeScene } from './vortex-scene.js';
 import { dummyRoomScene } from './dummy-room.js';
+import { pvpArenaScene } from './pvp-arena.js';
 
-export const SCENES = Object.freeze([gorgonaScene, radialStrikeScene, arenaScene, dummyRoomScene]);
+export const SCENES = Object.freeze([gorgonaScene, radialStrikeScene, arenaScene, dummyRoomScene, pvpArenaScene]);
 const SCENE_MAP = new Map(SCENES.map((scene) => [scene.id, scene]));
 
 export function syncSceneUrl(sceneId) {
@@ -66,11 +67,19 @@ export function resetPlayersForScene(onResetUi) {
   const orderedPlayers = Array.from(state.players.values());
   const bossRadius = scene.boss?.radius ?? 45;
   orderedPlayers.forEach((player, index) => {
-    const angle = (Math.PI * 2 * index) / Math.max(orderedPlayers.length, 1);
-    const distance = bossRadius + PLAYER_HIT_RADIUS + PLAYER_SIZE;
-    player.x = scene.width / 2 + Math.cos(angle) * distance;
-    player.y = scene.height / 2 + Math.sin(angle) * distance;
+    if (typeof scene.getSpawnPoint === 'function') {
+      const pt = scene.getSpawnPoint(index);
+      player.x = pt.x;
+      player.y = pt.y;
+    } else {
+      const angle = (Math.PI * 2 * index) / Math.max(orderedPlayers.length, 1);
+      const distance = bossRadius + PLAYER_HIT_RADIUS + PLAYER_SIZE;
+      player.x = scene.width / 2 + Math.cos(angle) * distance;
+      player.y = scene.height / 2 + Math.sin(angle) * distance;
+    }
     resolveSceneObstacleCollisions(player, PLAYER_HIT_RADIUS);
+    player.hp = 10;
+    player.deadUntil = 0;
     player.petrifiedUntil = 0;
     player.hitUntil = 0;
     player.comboElements = [];

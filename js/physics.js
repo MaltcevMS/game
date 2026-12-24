@@ -21,14 +21,19 @@ export function createPlayer(id) {
   const bossRadius = scene.boss?.radius ?? 45;
   const angle = Math.random() * Math.PI * 2;
   const distance = bossRadius + PLAYER_HIT_RADIUS + 20 + Math.random() * 60;
+  const spawn = typeof scene.getSpawnPoint === 'function'
+    ? scene.getSpawnPoint(state.players.size)
+    : { x: scene.width / 2 + Math.cos(angle) * distance, y: scene.height / 2 + Math.sin(angle) * distance };
+
   const player = {
     id,
     name: id === state.myId ? state.playerName : '',
     color: id === state.myId ? state.playerColor : DEFAULT_PLAYER_COLOR,
-    x: scene.width / 2 + Math.cos(angle) * distance,
-    y: scene.height / 2 + Math.sin(angle) * distance,
+    x: spawn.x,
+    y: spawn.y,
     angle: 0,
     hp: 10,
+    deadUntil: 0,
     petrifiedUntil: 0,
     hitUntil: 0,
     chargeElement: 'fire',
@@ -47,7 +52,7 @@ export function updatePlayer(deltaSeconds, now) {
   if (!player) return;
   const scene = getActiveScene();
 
-  if (isPetrified(player, now)) {
+  if (isPetrified(player, now) || (player.deadUntil > now)) {
     state.isBeaming = false;
     player.isBeaming = false;
     state.camera.x = player.x;
@@ -61,9 +66,11 @@ export function updatePlayer(deltaSeconds, now) {
   const vertical = Number(state.keys.has('KeyS') || state.keys.has('ArrowDown'))
     - Number(state.keys.has('KeyW') || state.keys.has('ArrowUp'));
   const length = Math.hypot(horizontal, vertical) || 1;
+  const speedMult = typeof scene.getSpeedMultiplier === 'function' ? scene.getSpeedMultiplier(player) : 1;
+  const speed = MOVE_SPEED * speedMult;
 
-  player.x = Math.max(PLAYER_SIZE / 2, Math.min(scene.width - PLAYER_SIZE / 2, player.x + (horizontal / length) * MOVE_SPEED * deltaSeconds));
-  player.y = Math.max(PLAYER_SIZE / 2, Math.min(scene.height - PLAYER_SIZE / 2, player.y + (vertical / length) * MOVE_SPEED * deltaSeconds));
+  player.x = Math.max(PLAYER_SIZE / 2, Math.min(scene.width - PLAYER_SIZE / 2, player.x + (horizontal / length) * speed * deltaSeconds));
+  player.y = Math.max(PLAYER_SIZE / 2, Math.min(scene.height - PLAYER_SIZE / 2, player.y + (vertical / length) * speed * deltaSeconds));
   resolveSceneObstacleCollisions(player, PLAYER_HIT_RADIUS);
   player.x = Math.max(PLAYER_SIZE / 2, Math.min(scene.width - PLAYER_SIZE / 2, player.x));
   player.y = Math.max(PLAYER_SIZE / 2, Math.min(scene.height - PLAYER_SIZE / 2, player.y));
