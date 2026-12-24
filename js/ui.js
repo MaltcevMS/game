@@ -87,6 +87,9 @@ export function setSceneExplorerVisible(visible) {
     dom.featureExplorer.hidden = !visible;
     dom.featureExplorer.style.width = visible ? '220px' : '0px';
     dom.featureExplorer.style.minWidth = visible ? '220px' : '0px';
+    dom.featureExplorer.style.position = 'relative';
+    dom.featureExplorer.style.zIndex = '30';
+    dom.featureExplorer.style.pointerEvents = 'auto';
   }
   if (dom.scenePanelBtn) {
     dom.scenePanelBtn.hidden = false;
