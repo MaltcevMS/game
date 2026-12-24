@@ -4,7 +4,7 @@ import { createPlayer } from './physics.js';
 import { getActiveScene } from './scenes/scene-manager.js';
 import { spawnAoe } from './spells/elemental-aoe.js';
 import { spawnStorm } from './spells/elemental-storm.js';
-import { spawnArcBall, ARC_CURVE_DEFAULT } from './spells/elemental-projectile.js';
+import { spawnElementalProjectile, ARC_CURVE_DEFAULT } from './spells/elemental-projectile.js';
 import { spawnNova } from './spells/elemental-nova.js';
 import { spawnAura } from './spells/elemental-aura.js';
 import { spawnCone } from './spells/elemental-cone.js';
@@ -43,13 +43,9 @@ function castDummySpell(dummy, now) {
   dummy.chargeElement = element;
   dummy.beamElement = element;
 
-  if (spellId === 'elemental-ball') return spawnVolley(dummy, [element], angle, 0.5);
-  if (spellId === 'arc-elemental-ball') return spawnArcBall(dummy, element, target.x, target.y, ARC_CURVE_DEFAULT, now);
+  if (spellId === 'elemental-projectile') return spawnElementalProjectile(dummy, element, target.x, target.y, ARC_CURVE_DEFAULT, now, false);
   if (spellId === 'elemental-aoe') return spawnAoe(dummy, element, target.x, target.y, now);
   if (spellId === 'elemental-storm') return spawnStorm(dummy, element, target.x, target.y, now);
-  if (spellId === 'elemental-burst') return spawnBurst(dummy, element, angle, now);
-  if (spellId === 'bouncing-elemental-orb') return spawnBouncingOrb(dummy, element, angle, now);
-  if (spellId === 'returning-projectile') return spawnReturningProjectile(dummy, element, angle, now);
   if (spellId === 'elemental-nova') return spawnNova(dummy, element, now);
   if (spellId === 'elemental-aura') return spawnAura(dummy, element, now);
   if (spellId === 'elemental-cone') return spawnCone(dummy, element, angle, now);
@@ -68,7 +64,7 @@ function castDummySpell(dummy, now) {
   return false;
 }
 
-export function insertDummyPlayer({ spellId = 'arc-elemental-ball', element = 'water', intervalMs = 1500, aimMode = 'player' } = {}) {
+export function insertDummyPlayer({ spellId = 'elemental-projectile', element = 'water', intervalMs = 1500, aimMode = 'player' } = {}) {
   if (state.hostConn) return null;
   const safeElement = Object.hasOwn(ELEMENT_COLORS, element) ? element : ELEMENT_ORDER[0];
   const index = nextDummyNumber++;

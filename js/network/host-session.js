@@ -1,5 +1,5 @@
 import { ELEMENT_COLORS, PLAYER_COLORS, PLAYER_SIZE, PLAYER_HIT_RADIUS } from '../config.js';
-import { state, isPetrified, getPlayerElements, clearPlayerCharge } from '../state.js';
+import { state } from '../state.js';
 import { getActiveScene, applyScene, resetPlayersForScene, resolveSceneObstacleCollisions } from '../scenes/scene-manager.js';
 import { createPlayer } from '../physics.js';
 import { ARC_CURVE_DEFAULT, normalizeArcCurve } from '../spells/elemental-projectile.js';
@@ -72,19 +72,6 @@ function handleHostMessage(connection, message) {
   }
   if (message.type === 'state' && state.players.has(connection.peer)) {
     acceptPlayerState(connection.peer, message);
-    return;
-  }
-  if (message.type === 'fire' && state.players.has(connection.peer)) {
-    const player = state.players.get(connection.peer);
-    if (!Object.hasOwn(ELEMENT_COLORS, message.element) || !Number.isFinite(message.charge)) return;
-    if (isPetrified(player, performance.now())) return;
-    player.chargeElement = message.element;
-    player.isCharging = true;
-    player.chargeRatio = Math.max(0, Math.min(1, message.charge));
-    updateElementCombinations();
-    const spawned = spawnVolley(player, getPlayerElements(player), message.angle, player.chargeRatio);
-    clearPlayerCharge(player);
-    if (spawned) broadcastWorldState();
     return;
   }
   if (message.type === 'cast-spell' && state.players.has(connection.peer)) {

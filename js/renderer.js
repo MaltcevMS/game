@@ -168,11 +168,6 @@ export function renderFrame(ctx, canvas, now) {
 
   for (const player of state.players.values()) {
     if (player.deadUntil > now) continue;
-    const chargeRatio = player.id === state.myId
-      ? currentChargeRatio(now)
-      : player.isCharging ? player.chargeRatio : 0;
-    if (chargeRatio > 0) drawChargeArea(ctx, player, chargeRatio);
-
     if (player.id === state.myId && state.isAimingArc) {
       const isBurst = state.keys.has('ShiftLeft') || state.keys.has('ShiftRight');
       drawArcTrajectory(ctx, player.x, player.y, state.mouse.x, state.mouse.y, state.arcCurve, isBurst);
@@ -184,9 +179,6 @@ export function renderFrame(ctx, canvas, now) {
   drawBeams(ctx, now);
   drawChargeBeams(ctx, now);
   drawDrains(ctx, now);
-  drawProjectiles(ctx);
-  drawBouncingOrbs(ctx);
-  drawReturningProjectiles(ctx, now);
   drawWaves(ctx);
 
   for (const player of state.players.values()) drawPlayer(ctx, player, now);
