@@ -99,7 +99,8 @@ function traceBeamRay(ox, oy, dx, dy, scene, ownerId, now, sourceElements = [], 
 
   if (allowArcSplit) {
     for (const arc of state.arcProjectiles.values()) {
-      if (!sourceElements.some((el) => el !== arc.element)) continue;
+      const canRefract = sourceElements.length > 1 || sourceElements.some((el) => el !== arc.element);
+      if (!canRefract) continue;
       const dist = rayCircleDistance(ox, oy, dx, dy, arc.x, arc.y, PROJECTILE_RADIUS + BEAM_RADIUS + 4);
       if (dist !== null && dist < bestDist) {
         bestDist = dist;
@@ -142,6 +143,7 @@ function intersectSegments(ax, ay, bx, by, cx, cy, dx, dy) {
   }
   return null;
 }
+
 function spawnSixWayArcBeams(seg, arc, scene, now, segments, junctions) {
   const baseAngle = Math.atan2(seg.dy, seg.dx);
   const startRadius = PROJECTILE_RADIUS + 4;
@@ -396,3 +398,4 @@ export function drawBeams(ctx, now) {
 
   ctx.restore();
 }
+
