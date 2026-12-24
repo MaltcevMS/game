@@ -1,40 +1,20 @@
 import { ELEMENT_COLORS } from '../config.js';
 import { spawnAoe } from '../spells/elemental-aoe.js';
-import { spawnStorm } from '../spells/elemental-storm.js';
 import { spawnElementalProjectile } from '../spells/elemental-projectile.js';
-import { spawnNova } from '../spells/elemental-nova.js';
-import { spawnAura } from '../spells/elemental-aura.js';
-import { spawnCone } from '../spells/elemental-cone.js';
-import { spawnWave } from '../spells/elemental-wave.js';
-import { releaseChargeBeam } from '../spells/elemental-charge.js';
 import { castBlink } from '../spells/elemental-blink.js';
-import { castSwap } from '../spells/elemental-swap.js';
 import { spawnShield } from '../spells/elemental-shield.js';
-import { castInfusion, castHaste } from '../spells/self-buffs.js';
-import { castHex, castBomb } from '../spells/target-debuffs.js';
-import { spawnWall, spawnGround, spawnRune } from '../spells/zones-and-terrain.js';
+import { castElementalBuff } from '../spells/self-buffs.js';
+import { spawnWall } from '../spells/zones-and-terrain.js';
 
 export function castSpellOnHost(player, message) {
   if (!player || !Object.hasOwn(ELEMENT_COLORS, message.element)) return false;
   switch (message.spellId) {
     case 'elemental-aoe': return spawnAoe(player, message.element, message.x, message.y);
-    case 'elemental-storm': return spawnStorm(player, message.element, message.x, message.y);
     case 'elemental-projectile': return spawnElementalProjectile(player, message.element, message.x, message.y, message.curve, performance.now(), message.burst === true);
-    case 'elemental-nova': return spawnNova(player, message.element);
-    case 'elemental-aura': return spawnAura(player, message.element);
-    case 'elemental-cone': return spawnCone(player, message.element, message.angle);
-    case 'elemental-wave': return spawnWave(player, message.element, message.angle);
-    case 'elemental-charge': return releaseChargeBeam(player, message.element, message.angle, message.ratio ?? 1);
     case 'elemental-blink': return castBlink(player, message.element, message.x, message.y);
-    case 'elemental-swap': return castSwap(player, message.element, message.x, message.y);
     case 'elemental-shield': return spawnShield(player, message.element);
-    case 'elemental-infusion': return castInfusion(player, message.element);
-    case 'elemental-haste': return castHaste(player, message.element);
-    case 'elemental-hex': return castHex(player, message.element, message.x, message.y);
-    case 'elemental-bomb': return castBomb(player, message.element, message.x, message.y);
+    case 'elemental-buff': return castElementalBuff(player, message.element);
     case 'elemental-wall': return spawnWall(player, message.element, message.x, message.y);
-    case 'elemental-ground': return spawnGround(player, message.element, message.x, message.y);
-    case 'elemental-rune': return spawnRune(player, message.element, message.x, message.y);
     default: return false;
   }
 }

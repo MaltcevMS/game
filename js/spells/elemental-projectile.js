@@ -6,6 +6,7 @@ import {
 import { state } from '../state.js';
 import { getActiveScene } from '../scenes/scene-manager.js';
 import { damagePvpPlayer, hitPvpPropAt } from '../scenes/pvp-arena.js';
+import { destroyIceWallAt } from './zones-and-terrain.js';
 
 export const ARC_CURVE_MIN = 0.0;
 export const ARC_CURVE_MAX = 1.0;
@@ -197,13 +198,14 @@ export function spawnElementalProjectile(
 function checkProjectileCollisionAt(arc, checkX, checkY, hitRadius, now) {
   const scene = getActiveScene();
 
-  // 1. Arena bounds
   if (checkX < -hitRadius || checkX > scene.width + hitRadius
     || checkY < -hitRadius || checkY > scene.height + hitRadius) {
     return true;
   }
 
-  // 2. PvP destructible props (trees/crates/rocks) & scene obstacles
+  if (!state.hostConn && arc.element === 'fire') {
+    if (destroyIceWallAt(checkX, checkY, hitRadius)) return true;
+  }
   if (!state.hostConn && state.activeSceneId === 'pvp-arena') {
     if (hitPvpPropAt(checkX, checkY, hitRadius, arc.element, now)) return true;
   }
@@ -213,7 +215,6 @@ function checkProjectileCollisionAt(arc, checkX, checkY, hitRadius, now) {
 
   if (state.hostConn) return false;
 
-  // 3. Enemy players (only in PvP arena; friends in co-op scenes are ignored)
   if (state.activeSceneId === 'pvp-arena') {
     for (const p of state.players.values()) {
       if (p.id !== arc.ownerId && !(p.deadUntil > now)
@@ -234,7 +235,6 @@ function checkProjectileCollisionAt(arc, checkX, checkY, hitRadius, now) {
     radius: hitRadius
   };
 
-  // 4. Scene targets (e.g. training dummies)
   let closestTarget = null;
   let closestDist = Infinity;
   for (const t of scene.targets || []) {
@@ -259,7 +259,6 @@ function checkProjectileCollisionAt(arc, checkX, checkY, hitRadius, now) {
     return true;
   }
 
-  // 5. Boss
   const boss = scene.boss;
   if (boss && Math.hypot(checkX - boss.x, checkY - boss.y) <= boss.radius + hitRadius) {
     const blocked = scene.onProjectileHitBoss?.(projLike, now);
@@ -374,7 +373,6 @@ export function updateArcProjectiles(deltaSeconds, now) {
     arc.trail.push({ x: pos.x, y: pos.y });
     if (arc.trail.length > 16) arc.trail.shift();
 
-    // Check mid-flight collision with any obstacle, prop, target, boss, or enemy player
     if (checkProjectileCollisionAt(arc, arc.x, arc.y, PROJECTILE_RADIUS, now)) {
       state.arcProjectiles.delete(id);
       continue;

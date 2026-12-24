@@ -3,16 +3,9 @@ import { state, isPetrified } from './state.js';
 import { getActiveScene } from './scenes/scene-manager.js';
 import { drawBeams } from './spells/elemental-beam.js';
 import { drawAoes } from './spells/elemental-aoe.js';
-import { drawStorms } from './spells/elemental-storm.js';
-import { drawAuras } from './spells/elemental-aura.js';
 import { drawArcProjectiles, drawArcTrajectory } from './spells/elemental-projectile.js';
-import { drawCones } from './spells/elemental-cone.js';
-import { drawWaves } from './spells/elemental-wave.js';
-import { drawChargeBeams } from './spells/elemental-charge.js';
-import { drawDrains } from './spells/elemental-drain.js';
 import { drawShields } from './spells/elemental-shield.js';
 import { drawSelfBuffs } from './spells/self-buffs.js';
-import { drawPendingSwaps } from './spells/elemental-swap.js';
 import { drawZonesAndTerrain } from './spells/zones-and-terrain.js';
 import { drawStatusOverlays } from './spells/status-effects.js';
 
@@ -162,9 +155,6 @@ export function renderFrame(ctx, canvas, now) {
   scene.drawFloor(ctx, now);
   drawZonesAndTerrain(ctx, now);
   drawAoes(ctx, now);
-  drawStorms(ctx, now);
-  drawAuras(ctx, now);
-  drawCones(ctx, now);
 
   for (const player of state.players.values()) {
     if (player.deadUntil > now) continue;
@@ -177,14 +167,10 @@ export function renderFrame(ctx, canvas, now) {
   }
 
   drawBeams(ctx, now);
-  drawChargeBeams(ctx, now);
-  drawDrains(ctx, now);
-  drawWaves(ctx);
 
   for (const player of state.players.values()) drawPlayer(ctx, player, now);
   drawSelfBuffs(ctx, now);
   drawShields(ctx, now);
-  drawPendingSwaps(ctx);
   drawArcProjectiles(ctx);
   drawStatusOverlays(ctx, now);
   drawFloatingDamage(ctx, now);

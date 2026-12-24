@@ -1,6 +1,7 @@
 import { PLAYER_SIZE, PLAYER_HIT_RADIUS, MOVE_SPEED, DEFAULT_PLAYER_COLOR } from './config.js';
 import { state, isPetrified } from './state.js';
 import { getActiveScene, resolveSceneObstacleCollisions } from './scenes/scene-manager.js';
+import { getActiveBuffElement } from './spells/self-buffs.js';
 
 export { updateLocalBeamState, computeBeams, updateBeams } from './spells/elemental-beam.js';
 
@@ -54,8 +55,9 @@ export function updatePlayer(deltaSeconds, now) {
   const vertical = Number(state.keys.has('KeyS') || state.keys.has('ArrowDown'))
     - Number(state.keys.has('KeyW') || state.keys.has('ArrowUp'));
   const length = Math.hypot(horizontal, vertical) || 1;
-  const speedMult = typeof scene.getSpeedMultiplier === 'function' ? scene.getSpeedMultiplier(player) : 1;
-  const speed = MOVE_SPEED * speedMult;
+  const sceneMult = typeof scene.getSpeedMultiplier === 'function' ? scene.getSpeedMultiplier(player) : 1;
+  const buffMult = getActiveBuffElement(player, now) === 'water' ? 1.35 : 1;
+  const speed = MOVE_SPEED * sceneMult * buffMult;
 
   player.x = Math.max(PLAYER_SIZE / 2, Math.min(scene.width - PLAYER_SIZE / 2, player.x + (horizontal / length) * speed * deltaSeconds));
   player.y = Math.max(PLAYER_SIZE / 2, Math.min(scene.height - PLAYER_SIZE / 2, player.y + (vertical / length) * speed * deltaSeconds));

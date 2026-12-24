@@ -3,6 +3,7 @@ import { state, isPetrified } from '../state.js';
 import { getActiveScene } from '../scenes/scene-manager.js';
 import { dealSpellDamage, applyElementStatus } from './status-effects.js';
 import { damagePvpPlayer, hitPvpPropAt } from '../scenes/pvp-arena.js';
+import { destroyIceWallAt } from './zones-and-terrain.js';
 
 export function canCastAoe(player, now = performance.now()) {
   if (!player || isPetrified(player, now)) return false;
@@ -58,6 +59,9 @@ export function spawnAoe(
 function applyZoneImpact(aoeId, ownerId, element, x, y, radius, now, initialHit, rootedSet = null) {
   const scene = getActiveScene();
 
+  if (element === 'fire') {
+    destroyIceWallAt(x, y, radius);
+  }
   if (state.activeSceneId === 'pvp-arena') {
     hitPvpPropAt(x, y, radius, element, now);
   }

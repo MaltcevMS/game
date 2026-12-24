@@ -1,195 +1,132 @@
 import { ELEMENT_COLORS, PLAYER_HIT_RADIUS } from '../config.js';
 import { state, isPetrified } from '../state.js';
 import { getActiveScene } from '../scenes/scene-manager.js';
-import { spawnAoe } from './elemental-aoe.js';
 import { dealSpellDamage, applyElementStatus } from './status-effects.js';
+import { damagePvpPlayer } from '../scenes/pvp-arena.js';
 
-export function spawnWall(player, element, targetX, targetY, now = performance.now()) {
-  if (!player || !Object.hasOwn(ELEMENT_COLORS, element) || isPetrified(player, now)) return false;
-  if (now - (player.lastWallAt ?? -Infinity) < 1200) return false;
+const WALL_COOLDOWN_MS = 1200;
+const WALL_DURATION_MS = 6000;
+const WALL_RADIUS = 38;
+const ICE_SLOW_RADIUS = 115;
 
+export function spawnWall(player, element, x, y, now = performance.now()) {
+  if (!player || isPetrified(player, now) || !Object.hasOwn(ELEMENT_COLORS, element)) return false;
+  if (now - (player.lastWallAt ?? -Infinity) < WALL_COOLDOWN_MS) return false;
   player.lastWallAt = now;
-  const angle = Math.atan2(targetY - player.y, targetX - player.x);
-  player.angle = angle;
-  const cx = player.x + Math.cos(angle) * Math.min(220, Math.max(70, Math.hypot(targetX - player.x, targetY - player.y)));
-  const cy = player.y + Math.sin(angle) * Math.min(220, Math.max(70, Math.hypot(targetX - player.x, targetY - player.y)));
-  const perpX = -Math.sin(angle);
-  const perpY = Math.cos(angle);
 
-  for (const offset of [-34, 0, 34]) {
-    const id = `wall:${player.id}:${++state.bossHitCount}`;
-    state.walls.set(id, {
-      id,
-      ownerId: player.id,
-      element,
-      x: cx + perpX * offset,
-      y: cy + perpY * offset,
-      radius: 18,
-      hp: 3,
-      startTime: now,
-      duration: 5000
-    });
-  }
-  return true;
-}
-
-export function spawnGround(player, element, targetX, targetY, now = performance.now()) {
-  if (!player || !Object.hasOwn(ELEMENT_COLORS, element) || isPetrified(player, now)) return false;
-  if (now - (player.lastGroundAt ?? -Infinity) < 1100) return false;
-
-  player.lastGroundAt = now;
-  const angle = Math.atan2(targetY - player.y, targetX - player.x);
-  player.angle = angle;
-  const id = `ground:${player.id}:${++state.bossHitCount}`;
-
-  state.grounds.set(id, {
-    id,
-    ownerId: player.id,
-    element,
-    x1: player.x + Math.cos(angle) * 36,
-    y1: player.y + Math.sin(angle) * 36,
-    x2: player.x + Math.cos(angle) * 240,
-    y2: player.y + Math.sin(angle) * 240,
-    width: 34,
-    startTime: now,
-    duration: 4000,
-    nextTickAt: now + 300
-  });
-  return true;
-}
-
-export function spawnRune(player, element, targetX, targetY, now = performance.now()) {
-  if (!player || !Object.hasOwn(ELEMENT_COLORS, element) || isPetrified(player, now)) return false;
-  if (now - (player.lastRuneAt ?? -Infinity) < 1100) return false;
-
-  player.lastRuneAt = now;
   const scene = getActiveScene();
-  const rx = Math.max(20, Math.min(scene.width - 20, targetX));
-  const ry = Math.max(20, Math.min(scene.height - 20, targetY));
-  const id = `rune:${player.id}:${++state.bossHitCount}`;
+  const wx = Math.max(WALL_RADIUS, Math.min(scene.width - WALL_RADIUS, x));
+  const wy = Math.max(WALL_RADIUS, Math.min(scene.height - WALL_RADIUS, y));
+  const id = `wall:${player.id}:${now}`;
 
-  state.runes.set(id, {
+  const passable = element === 'fire';
+  const wall = {
     id,
     ownerId: player.id,
     element,
-    x: rx,
-    y: ry,
-    radius: 30,
-    armAt: now + 1000,
-    expiresAt: now + 15000
-  });
+    x: wx,
+    y: wy,
+    radius: WALL_RADIUS,
+    passable,
+    startTime: now,
+    duration: WALL_DURATION_MS,
+    nextTickAt: now + 350,
+    obstacleRef: passable ? null : { x: wx, y: wy, radius: WALL_RADIUS, kind: 'wall', wallId: id }
+  };
+
+  if (wall.obstacleRef) scene.obstacles.push(wall.obstacleRef);
+  state.walls.set(id, wall);
   return true;
 }
+
+export function destroyIceWallAt(x, y, radius = 12) {
+  const scene = getActiveScene();
+  let destroyed = false;
+  for (const [id, wall] of state.walls) {
+    if (wall.element !== 'water') continue;
+    if (Math.hypot(x - wall.x, y - wall.y) <= wall.radius + radius) {
+      if (wall.obstacleRef) {
+        const idx = scene.obstacles.indexOf(wall.obstacleRef);
+        if (idx !== -1) scene.obstacles.splice(idx, 1);
+      }
+      state.walls.delete(id);
+      destroyed = true;
+    }
+  }
+  return destroyed;
+}
+
+export function spawnGround() { return false; }
+export function spawnRune() { return false; }
 
 export function updateZonesAndTerrain(now) {
   const scene = getActiveScene();
 
-  // 1. Walls block projectiles & push players out
   for (const [id, wall] of state.walls) {
-    if (now - wall.startTime >= wall.duration || wall.hp <= 0) {
+    if (now - wall.startTime >= wall.duration) {
+      if (wall.obstacleRef) {
+        const idx = scene.obstacles.indexOf(wall.obstacleRef);
+        if (idx !== -1) scene.obstacles.splice(idx, 1);
+      }
       state.walls.delete(id);
       continue;
     }
-    for (const [projId, proj] of state.projectiles) {
-      if (Math.hypot(proj.x - wall.x, proj.y - wall.y) <= wall.radius + proj.radius) {
-        state.projectiles.delete(projId);
-        wall.hp -= 1;
-      }
-    }
-    for (const p of state.players.values()) {
-      const dx = p.x - wall.x;
-      const dy = p.y - wall.y;
-      const dist = Math.hypot(dx, dy);
-      const minD = PLAYER_HIT_RADIUS + wall.radius;
-      if (dist < minD) {
-        p.x = wall.x + (dx / (dist || 1)) * minD;
-        p.y = wall.y + (dy / (dist || 1)) * minD;
-      }
-    }
-  }
 
-  // 2. Ground hazard strips
-  for (const [id, g] of state.grounds) {
-    if (now - g.startTime >= g.duration) {
-      state.grounds.delete(id);
-      continue;
-    }
-    if (!state.hostConn && now >= g.nextTickAt) {
-      g.nextTickAt = now + 750;
-      const dx = g.x2 - g.x1;
-      const dy = g.y2 - g.y1;
-      const lenSq = dx * dx + dy * dy || 1;
-      const isOnStrip = (ex, ey, er) => {
-        const t = Math.max(0, Math.min(1, ((ex - g.x1) * dx + (ey - g.y1) * dy) / lenSq));
-        return Math.hypot(ex - (g.x1 + t * dx), ey - (g.y1 + t * dy)) <= g.width / 2 + er;
-      };
+    if (state.hostConn || now < wall.nextTickAt) continue;
+    wall.nextTickAt = now + 500;
+
+    if (wall.element === 'fire') {
+      // Passable fire wall ignites enemies who step into it
       for (const target of scene.targets || []) {
-        if (isOnStrip(target.x, target.y, target.radius)) {
-          dealSpellDamage(id, g.element, target.x, target.y, now, 1);
-          applyElementStatus(target, g.element, now, { burnMs: 1600, slowMs: 1200, stunMs: 250 });
+        if (Math.hypot(wall.x - target.x, wall.y - target.y) <= wall.radius + target.radius) {
+          dealSpellDamage(id, 'fire', target.x, target.y, now, 1);
+          applyElementStatus(target, 'fire', now, { burnMs: 2500 });
         }
       }
-      if (scene.boss && isOnStrip(scene.boss.x, scene.boss.y, scene.boss.radius)) {
-        dealSpellDamage(id, g.element, scene.boss.x, scene.boss.y, now, 1);
+      for (const other of state.players.values()) {
+        if (other.id === wall.ownerId || other.deadUntil > now) continue;
+        if (Math.hypot(wall.x - other.x, wall.y - other.y) <= wall.radius + PLAYER_HIT_RADIUS) {
+          applyElementStatus(other, 'fire', now, { burnMs: 2500 });
+          if (state.activeSceneId === 'pvp-arena') {
+            damagePvpPlayer(other, wall.ownerId, 'fire', other.x, other.y, now, 1);
+          }
+        }
       }
-    }
-  }
-
-  // 3. Armed Runes detonate on contact
-  for (const [id, rune] of state.runes) {
-    if (now >= rune.expiresAt) {
-      state.runes.delete(id);
-      continue;
-    }
-    if (now < rune.armAt || state.hostConn) continue;
-    const triggeredByTarget = (scene.targets || []).some((t) => Math.hypot(t.x - rune.x, t.y - rune.y) <= rune.radius + t.radius);
-    const triggeredByBoss = scene.boss && Math.hypot(scene.boss.x - rune.x, scene.boss.y - rune.y) <= rune.radius + scene.boss.radius;
-    const triggeredByPlayer = Array.from(state.players.values()).some(
-      (p) => p.id !== rune.ownerId && Math.hypot(p.x - rune.x, p.y - rune.y) <= rune.radius + PLAYER_HIT_RADIUS
-    );
-    if (triggeredByTarget || triggeredByBoss || triggeredByPlayer) {
-      state.runes.delete(id);
-      const owner = state.players.get(rune.ownerId) || { id: rune.ownerId, petrifiedUntil: 0 };
-      const prevAoeAt = owner.lastAoeAt;
-      owner.lastAoeAt = -Infinity;
-      spawnAoe(owner, rune.element, rune.x, rune.y, now, 78, 450, false);
-      owner.lastAoeAt = prevAoeAt;
+    } else if (wall.element === 'water') {
+      // Solid ice wall slows non-friendly entities who come close
+      for (const target of scene.targets || []) {
+        if (Math.hypot(wall.x - target.x, wall.y - target.y) <= ICE_SLOW_RADIUS + target.radius) {
+          applyElementStatus(target, 'water', now, { slowMs: 900 });
+        }
+      }
+      for (const other of state.players.values()) {
+        if (other.id === wall.ownerId || other.deadUntil > now) continue;
+        if (Math.hypot(wall.x - other.x, wall.y - other.y) <= ICE_SLOW_RADIUS + PLAYER_HIT_RADIUS) {
+          applyElementStatus(other, 'water', now, { slowMs: 900 });
+        }
+      }
     }
   }
 }
 
 export function drawZonesAndTerrain(ctx, now) {
-  for (const g of state.grounds.values()) {
-    const alpha = Math.min(1, (g.duration - (now - g.startTime)) / 600);
-    ctx.save();
-    ctx.globalAlpha = 0.28 * alpha;
-    ctx.strokeStyle = ELEMENT_COLORS[g.element] || '#f8fafc';
-    ctx.lineWidth = g.width;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(g.x1, g.y1);
-    ctx.lineTo(g.x2, g.y2);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  for (const rune of state.runes.values()) {
-    const armed = now >= rune.armAt;
-    ctx.save();
-    ctx.globalAlpha = armed ? 0.25 : 0.75;
-    ctx.strokeStyle = ELEMENT_COLORS[rune.element] || '#f8fafc';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(rune.x, rune.y, rune.radius * 0.65, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-  }
-
   for (const wall of state.walls.values()) {
+    const color = ELEMENT_COLORS[wall.element] || '#94a3b8';
+    const remaining = Math.max(0, 1 - (now - wall.startTime) / wall.duration);
     ctx.save();
-    ctx.fillStyle = ELEMENT_COLORS[wall.element] || '#94a3b8';
-    ctx.strokeStyle = '#f8fafc';
-    ctx.lineWidth = 2;
+
+    if (wall.element === 'water') {
+      ctx.globalAlpha = 0.12 * remaining;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(wall.x, wall.y, ICE_SLOW_RADIUS, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.globalAlpha = (wall.passable ? 0.35 : 0.55) * remaining;
+    ctx.fillStyle = color;
+    ctx.strokeStyle = wall.element === 'water' ? '#e0f2fe' : '#f8fafc';
+    ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.arc(wall.x, wall.y, wall.radius, 0, Math.PI * 2);
     ctx.fill();

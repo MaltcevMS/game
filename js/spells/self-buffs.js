@@ -1,87 +1,40 @@
-import { ELEMENT_COLORS } from '../config.js';
+import { PLAYER_SIZE, ELEMENT_COLORS } from '../config.js';
 import { state, isPetrified } from '../state.js';
 
-export function castInfusion(player, element, now = performance.now()) {
-  if (!player || !Object.hasOwn(ELEMENT_COLORS, element) || isPetrified(player, now)) return false;
-  if (now - (player.lastInfusionAt ?? -Infinity) < 1200) return false;
-  player.lastInfusionAt = now;
-  player.infusion = { element, until: now + 6000 };
+const BUFF_COOLDOWN_MS = 2500;
+const BUFF_DURATION_MS = 4000;
+
+export function castElementalBuff(player, element, now = performance.now()) {
+  if (!player || isPetrified(player, now) || !Object.hasOwn(ELEMENT_COLORS, element)) return false;
+  if (now - (player.lastBuffAt ?? -Infinity) < BUFF_COOLDOWN_MS) return false;
+  player.lastBuffAt = now;
+  player.activeBuff = {
+    element,
+    until: now + BUFF_DURATION_MS
+  };
   return true;
 }
 
-export function castHaste(player, element, now = performance.now()) {
-  if (!player || !Object.hasOwn(ELEMENT_COLORS, element) || isPetrified(player, now)) return false;
-  if (now - (player.lastHasteAt ?? -Infinity) < 1400) return false;
-  player.lastHasteAt = now;
-  player.haste = { element, until: now + 4000 };
-  return true;
+export function getActiveBuffElement(player, now = performance.now()) {
+  if (!player?.activeBuff || player.activeBuff.until <= now) return null;
+  return player.activeBuff.element;
 }
 
-export function updateReflections(now) {
-  for (const player of state.players.values()) {
-    const active = player.id === state.myId ? state.isReflecting : player.isReflecting;
-    if (!active || isPetrified(player, now)) {
-      state.reflections.delete(player.id);
-      continue;
-    }
-    const element = player.id === state.myId ? state.selectedElement : player.reflectElement;
-    const existing = state.reflections.get(player.id);
-    const startTime = existing ? existing.startTime : now;
-    if (now - startTime >= 2000) {
-      if (player.id === state.myId) state.isReflecting = false;
-      player.isReflecting = false;
-      state.reflections.delete(player.id);
-      continue;
-    }
-    state.reflections.set(player.id, { ownerId: player.id, element, startTime });
-
-    // Reflect enemy projectiles of the selected element back toward cursor/facing
-    for (const [projId, proj] of state.projectiles) {
-      if (projId.startsWith(`${player.id}:`) || proj.element !== element) continue;
-      if (Math.hypot(proj.x - player.x, proj.y - player.y) <= 44 + proj.radius) {
-        const speed = Math.hypot(proj.vx, proj.vy) || 520;
-        proj.vx = Math.cos(player.angle) * speed;
-        proj.vy = Math.sin(player.angle) * speed;
-        proj.life = 2.0;
-        state.projectiles.delete(projId);
-        state.projectiles.set(`${player.id}:ref:${++state.bossHitCount}`, proj);
-      }
-    }
-  }
-}
+export function updateReflections() {}
 
 export function drawSelfBuffs(ctx, now) {
   for (const player of state.players.values()) {
-    if (player.infusion?.until > now) {
-      ctx.save();
-      ctx.strokeStyle = ELEMENT_COLORS[player.infusion.element] || '#f8fafc';
-      ctx.lineWidth = 2.5;
-      ctx.strokeRect(player.x - 27, player.y - 27, 54, 54);
-      ctx.restore();
-    }
-    if (player.haste?.until > now) {
-      ctx.save();
-      ctx.strokeStyle = ELEMENT_COLORS[player.haste.element] || '#f8fafc';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.arc(player.x, player.y, 32, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-    const ref = state.reflections.get(player.id);
-    if (ref) {
-      ctx.save();
-      ctx.strokeStyle = ELEMENT_COLORS[ref.element] || '#f8fafc';
-      ctx.fillStyle = ELEMENT_COLORS[ref.element] || '#f8fafc';
-      ctx.globalAlpha = 0.25;
-      ctx.beginPath();
-      ctx.arc(player.x, player.y, 42, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 0.9;
-      ctx.lineWidth = 3;
-      ctx.stroke();
-      ctx.restore();
-    }
+    const buffEl = getActiveBuffElement(player, now);
+    if (!buffEl) continue;
+    const color = ELEMENT_COLORS[buffEl] || '#f8fafc';
+    const pulse = PLAYER_SIZE * 0.72 + Math.sin(now / 120) * 3;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3;
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    ctx.arc(player.x, player.y, pulse, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
   }
 }

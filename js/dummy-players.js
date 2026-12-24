@@ -3,27 +3,17 @@ import { state, isPetrified } from './state.js';
 import { createPlayer } from './physics.js';
 import { getActiveScene } from './scenes/scene-manager.js';
 import { spawnAoe } from './spells/elemental-aoe.js';
-import { spawnStorm } from './spells/elemental-storm.js';
 import { spawnElementalProjectile, ARC_CURVE_DEFAULT } from './spells/elemental-projectile.js';
-import { spawnNova } from './spells/elemental-nova.js';
-import { spawnAura } from './spells/elemental-aura.js';
-import { spawnCone } from './spells/elemental-cone.js';
-import { spawnWave } from './spells/elemental-wave.js';
-import { releaseChargeBeam } from './spells/elemental-charge.js';
 import { castBlink } from './spells/elemental-blink.js';
-import { castSwap } from './spells/elemental-swap.js';
 import { spawnShield } from './spells/elemental-shield.js';
-import { castInfusion, castHaste } from './spells/self-buffs.js';
-import { castHex, castBomb } from './spells/target-debuffs.js';
-import { spawnWall, spawnGround, spawnRune } from './spells/zones-and-terrain.js';
+import { castElementalBuff } from './spells/self-buffs.js';
+import { spawnWall } from './spells/zones-and-terrain.js';
 
 let nextDummyNumber = 1;
 
 function resolveAimPoint(dummy, aimMode) {
   const caster = state.players.get(state.myId);
-  if (aimMode === 'cursor') {
-    return { x: state.mouse.x, y: state.mouse.y };
-  }
+  if (aimMode === 'cursor') return { x: state.mouse.x, y: state.mouse.y };
   if (aimMode === 'boss') {
     const scene = getActiveScene();
     if (scene.boss) return { x: scene.boss.x, y: scene.boss.y };
@@ -45,22 +35,10 @@ function castDummySpell(dummy, now) {
 
   if (spellId === 'elemental-projectile') return spawnElementalProjectile(dummy, element, target.x, target.y, ARC_CURVE_DEFAULT, now, false);
   if (spellId === 'elemental-aoe') return spawnAoe(dummy, element, target.x, target.y, now);
-  if (spellId === 'elemental-storm') return spawnStorm(dummy, element, target.x, target.y, now);
-  if (spellId === 'elemental-nova') return spawnNova(dummy, element, now);
-  if (spellId === 'elemental-aura') return spawnAura(dummy, element, now);
-  if (spellId === 'elemental-cone') return spawnCone(dummy, element, angle, now);
-  if (spellId === 'elemental-wave') return spawnWave(dummy, element, angle, now);
-  if (spellId === 'elemental-charge') return releaseChargeBeam(dummy, element, angle, 0.85, now);
   if (spellId === 'elemental-blink') return castBlink(dummy, element, target.x, target.y, now);
-  if (spellId === 'elemental-swap') return castSwap(dummy, element, target.x, target.y, now);
   if (spellId === 'elemental-shield') return spawnShield(dummy, element, now);
-  if (spellId === 'elemental-infusion') return castInfusion(dummy, element, now);
-  if (spellId === 'elemental-haste') return castHaste(dummy, element, now);
-  if (spellId === 'elemental-hex') return castHex(dummy, element, target.x, target.y, now);
-  if (spellId === 'elemental-bomb') return castBomb(dummy, element, target.x, target.y, now);
+  if (spellId === 'elemental-buff') return castElementalBuff(dummy, element, now);
   if (spellId === 'elemental-wall') return spawnWall(dummy, element, target.x, target.y, now);
-  if (spellId === 'elemental-ground') return spawnGround(dummy, element, target.x, target.y, now);
-  if (spellId === 'elemental-rune') return spawnRune(dummy, element, target.x, target.y, now);
   return false;
 }
 
