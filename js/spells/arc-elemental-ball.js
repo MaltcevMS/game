@@ -10,7 +10,7 @@ export const ARC_CURVE_MIN = 0.0;
 export const ARC_CURVE_MAX = 1.0;
 export const ARC_CURVE_DEFAULT = 0.0;
 
-const MERGE_TRIGGER_RADIUS = 58;
+const MERGE_TRIGGER_RADIUS = 64;
 const MERGE_DURATION_SEC = 0.09;
 const SOLO_SPEED_MULTIPLIER = 1 / 3;
 
@@ -209,30 +209,47 @@ function spawnMultipliedPairAlongPath(arc, mergeX, mergeY) {
   createArcEntity(arc.ownerId, arc.element, mergeX - perpX, mergeY - perpY, arc.targetX - perpX, arc.targetY - perpY, arc.curve, true);
 }
 
-function spawnSplitWaveFromMerge(a, b, mergeX, mergeY) {
-  spawnMultipliedPairAlongPath(a, mergeX, mergeY);
-  spawnMultipliedPairAlongPath(b, mergeX, mergeY);
-}
-
 function updateProximityMerges(deltaSeconds) {
-  const active = Array.from(state.arcProjectiles.values());
+  const candidates = Array.from(state.arcProjectiles.values()).filter((a) => a.canSplit && !a.mergeState);
+  const visited = new Set();
 
-  for (let i = 0; i < active.length; i++) {
-    const a = active[i];
-    if (!a.canSplit || a.mergeState) continue;
+  for (const seed of candidates) {
+    if (visited.has(seed.id)) continue;
+    const cluster = [];
+    const queue = [seed];
+    visited.add(seed.id);
 
-    for (let j = i + 1; j < active.length; j++) {
-      const b = active[j];
-      if (!b.canSplit || b.mergeState || a.element === b.element) continue;
-
-      if (Math.hypot(a.x - b.x, a.y - b.y) <= MERGE_TRIGGER_RADIUS) {
-        const mergeX = (a.x + b.x) * 0.5;
-        const mergeY = (a.y + b.y) * 0.5;
-        a.mergeState = { partnerId: b.id, isPrimary: true, fromX: a.x, fromY: a.y, mergeX, mergeY, elapsed: 0 };
-        b.mergeState = { partnerId: a.id, isPrimary: false, fromX: b.x, fromY: b.y, mergeX, mergeY, elapsed: 0 };
-        break;
+    while (queue.length > 0) {
+      const cur = queue.shift();
+      cluster.push(cur);
+      for (const other of candidates) {
+        if (visited.has(other.id)) continue;
+        if (Math.hypot(cur.x - other.x, cur.y - other.y) <= MERGE_TRIGGER_RADIUS) {
+          visited.add(other.id);
+          queue.push(other);
+        }
       }
     }
+
+    if (cluster.length < 2) continue;
+    const distinctElements = new Set(cluster.map((c) => c.element));
+    if (distinctElements.size < 2) continue;
+
+    const mergeX = cluster.reduce((sum, c) => sum + c.x, 0) / cluster.length;
+    const mergeY = cluster.reduce((sum, c) => sum + c.y, 0) / cluster.length;
+    const memberIds = cluster.map((c) => c.id);
+
+    cluster.forEach((member, idx) => {
+      member.mergeState = {
+        memberIds,
+        isPrimary: idx === 0,
+        fromX: member.x,
+        fromY: member.y,
+        mergeX,
+        mergeY,
+        elapsed: 0
+      };
+    });
   }
 
   for (const [id, arc] of state.arcProjectiles) {
@@ -246,11 +263,14 @@ function updateProximityMerges(deltaSeconds) {
     if (arc.trail.length > 16) arc.trail.shift();
 
     if (t >= 1) {
-      const partner = state.arcProjectiles.get(ms.partnerId);
-      state.arcProjectiles.delete(id);
-      if (partner) state.arcProjectiles.delete(partner.id);
-      if (ms.isPrimary && partner) {
-        spawnSplitWaveFromMerge(arc, partner, ms.mergeX, ms.mergeY);
+      if (ms.isPrimary) {
+        for (const memberId of ms.memberIds) {
+          const member = state.arcProjectiles.get(memberId);
+          if (member) spawnMultipliedPairAlongPath(member, ms.mergeX, ms.mergeY);
+        }
+      }
+      for (const memberId of ms.memberIds) {
+        state.arcProjectiles.delete(memberId);
       }
     }
   }
