@@ -10,10 +10,21 @@ export const SPELL_CATEGORIES = [
 ];
 
 export const DEFAULT_BINDINGS = {
-  lmb: 'arc-elemental-ball',
+  lmb: 'elemental-projectile',
   mmb: 'elemental-aoe',
   rmb: 'elemental-beam'
 };
+
+const ELEMENTAL_PROJECTILE_ICON_SVG = `<svg viewBox="0 0 36 36" width="24" height="24" aria-hidden="true" style="display:block">
+  <defs>
+    <linearGradient id="epTailGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ef4444" stop-opacity="0" />
+      <stop offset="100%" stop-color="#ef4444" stop-opacity="0.95" />
+    </linearGradient>
+  </defs>
+  <polygon points="4,32 19,12 24,17" fill="url(#epTailGrad)" />
+  <circle cx="24" cy="12" r="7.5" fill="#ef4444" stroke="#f8fafc" stroke-width="2.4" />
+</svg>`;
 
 export const SPELLS = [
   // 1. Projectiles (1)
@@ -21,7 +32,8 @@ export const SPELLS = [
     id: 'elemental-projectile',
     name: 'Elemental Projectile',
     category: 'Projectiles',
-    icon: '🔮',
+    icon: '🔴',
+    iconHtml: ELEMENTAL_PROJECTILE_ICON_SVG,
     description: 'Aim trajectory with mouse wheel (-half, -full, straight, +half, +full, zig-zag, wave). Hold Shift to fire a 3-shot burst.',
     tags: ['CURVE', 'ZIG-ZAG', 'WAVE', 'SHIFT-BURST'],
     implemented: true
