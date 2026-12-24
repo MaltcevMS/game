@@ -5,7 +5,6 @@ import { getActiveScene } from './scenes/scene-manager.js';
 import { spawnAoe } from './spells/elemental-aoe.js';
 import { spawnStorm } from './spells/elemental-storm.js';
 import { spawnArcBall, ARC_CURVE_DEFAULT } from './spells/elemental-projectile.js';
-import { spawnBurst } from './spells/elemental-burst.js';
 import { spawnNova } from './spells/elemental-nova.js';
 import { spawnAura } from './spells/elemental-aura.js';
 import { spawnCone } from './spells/elemental-cone.js';
