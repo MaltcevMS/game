@@ -1,7 +1,7 @@
 import { ELEMENT_COLORS } from '../config.js';
 import { spawnAoe } from '../spells/elemental-aoe.js';
 import { spawnStorm } from '../spells/elemental-storm.js';
-import { spawnArcBall } from '../spells/elemental-projectile.js';
+import { spawnElementalProjectile } from '../spells/elemental-projectile.js';
 import { spawnNova } from '../spells/elemental-nova.js';
 import { spawnAura } from '../spells/elemental-aura.js';
 import { spawnCone } from '../spells/elemental-cone.js';
@@ -19,7 +19,7 @@ export function castSpellOnHost(player, message) {
   switch (message.spellId) {
     case 'elemental-aoe': return spawnAoe(player, message.element, message.x, message.y);
     case 'elemental-storm': return spawnStorm(player, message.element, message.x, message.y);
-    case 'arc-elemental-ball': return spawnArcBall(player, message.element, message.x, message.y, message.curve, performance.now(), message.burst === true);
+    case 'elemental-projectile': return spawnElementalProjectile(player, message.element, message.x, message.y, message.curve, performance.now(), message.burst === true);
     case 'elemental-nova': return spawnNova(player, message.element);
     case 'elemental-aura': return spawnAura(player, message.element);
     case 'elemental-cone': return spawnCone(player, message.element, message.angle);
