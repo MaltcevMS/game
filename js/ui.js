@@ -83,12 +83,17 @@ export function setNetworkUiLocked(locked) {
 }
 
 export function setSceneExplorerVisible(visible) {
-  if (dom.featureExplorer) dom.featureExplorer.hidden = !visible;
+  if (dom.featureExplorer) {
+    dom.featureExplorer.hidden = !visible;
+    dom.featureExplorer.style.width = visible ? '220px' : '0px';
+    dom.featureExplorer.style.minWidth = visible ? '220px' : '0px';
+  }
   if (dom.scenePanelBtn) {
-    dom.scenePanelBtn.hidden = !visible;
+    dom.scenePanelBtn.hidden = false;
     dom.scenePanelBtn.setAttribute('aria-expanded', String(visible));
     dom.scenePanelBtn.textContent = visible ? 'Hide scenes' : 'Show scenes';
   }
+  fitArena();
 }
 
 export function setSceneExplorerCollapsed(collapsed) {
@@ -97,7 +102,8 @@ export function setSceneExplorerCollapsed(collapsed) {
 
 export function fitArena() {
   if (!dom.canvas) return;
-  const maxWidth = Math.max(240, window.innerWidth - 24);
+  const sidebarWidth = dom.featureExplorer && !dom.featureExplorer.hidden ? 236 : 24;
+  const maxWidth = Math.max(240, window.innerWidth - sidebarWidth);
   const maxHeight = Math.max(135, window.innerHeight - 105);
   const scale = Math.min(maxWidth / CANVAS_WIDTH, maxHeight / CANVAS_HEIGHT);
   dom.canvas.style.width = `${Math.floor(CANVAS_WIDTH * scale)}px`;
@@ -189,7 +195,7 @@ export function renderSceneExplorer() {
     if (query && !scene.name.toLowerCase().includes(query)) continue;
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'scene-item';
+    btn.className = 'scene-btn';
     btn.textContent = scene.name;
     btn.setAttribute('aria-current', String(scene.id === active.id));
     btn.addEventListener('click', () => onSceneSelect?.(scene.id));
@@ -337,6 +343,14 @@ function closeDummyModal() {
   if (dom.dummyModal) dom.dummyModal.hidden = true;
 }
 
+function wireFolderToggle(folderBtn, listEl) {
+  folderBtn?.addEventListener('click', () => {
+    const expanded = folderBtn.getAttribute('aria-expanded') !== 'false';
+    folderBtn.setAttribute('aria-expanded', String(!expanded));
+    if (listEl) listEl.hidden = expanded;
+  });
+}
+
 export function initUiEvents(onHostOrJoin, onSettingsSaved) {
   dom.menuBtn?.addEventListener('click', () => setMenuOpen(!state.menuOpen));
   dom.closeMenuBtn?.addEventListener('click', () => setMenuOpen(false));
@@ -403,6 +417,8 @@ export function initUiEvents(onHostOrJoin, onSettingsSaved) {
   dom.hostJoinBtn?.addEventListener('click', onHostOrJoin);
   dom.joinInput?.addEventListener('keydown', (e) => { if (e.key === 'Enter') onHostOrJoin(); });
 
+  wireFolderToggle(dom.bossesFolder, dom.bossesScenes);
+  wireFolderToggle(dom.roomsFolder, dom.roomsScenes);
   dom.sceneSearch?.addEventListener('input', renderSceneExplorer);
   dom.scenePanelBtn?.addEventListener('click', () => {
     setSceneExplorerVisible(Boolean(dom.featureExplorer?.hidden));

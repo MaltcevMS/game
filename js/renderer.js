@@ -6,7 +6,7 @@ import { drawAoes } from './spells/elemental-aoe.js';
 import { drawArcProjectiles, drawArcTrajectory } from './spells/elemental-projectile.js';
 import { drawShields } from './spells/elemental-shield.js';
 import { drawSelfBuffs } from './spells/self-buffs.js';
-import { drawZonesAndTerrain } from './spells/zones-and-terrain.js';
+import { drawZonesAndTerrain, drawWallPreview } from './spells/zones-and-terrain.js';
 import { drawStatusOverlays } from './spells/status-effects.js';
 
 const ELEMENT_FLASH_ICONS = {
@@ -163,6 +163,9 @@ export function renderFrame(ctx, canvas, now) {
       drawArcTrajectory(ctx, player.x, player.y, state.mouse.x, state.mouse.y, state.arcCurve, isBurst);
     } else if (player.id !== state.myId && player.isAimingArc) {
       drawArcTrajectory(ctx, player.x, player.y, player.arcTargetX, player.arcTargetY, player.arcCurve, false);
+    }
+    if (player.id === state.myId && state.isAimingWall) {
+      drawWallPreview(ctx, player.x, player.y, state.mouse.x, state.mouse.y, state.selectedElement, state.wallMode);
     }
   }
 

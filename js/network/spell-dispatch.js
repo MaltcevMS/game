@@ -14,7 +14,7 @@ export function castSpellOnHost(player, message) {
     case 'elemental-blink': return castBlink(player, message.element, message.x, message.y);
     case 'elemental-shield': return spawnShield(player, message.element);
     case 'elemental-buff': return castElementalBuff(player, message.element);
-    case 'elemental-wall': return spawnWall(player, message.element, message.x, message.y);
+    case 'elemental-wall': return spawnWall(player, message.element, message.x, message.y, performance.now(), message.angle, message.wallMode);
     default: return false;
   }
 }

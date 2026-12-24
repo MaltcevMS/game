@@ -15,10 +15,6 @@ function loadSavedBindings() {
   }
 }
 
-function loadSavedArcCurve() {
-  return ARC_CURVE_DEFAULT;
-}
-
 export const state = {
   myId: 'local',
   activeSceneId: 'arena',
@@ -32,10 +28,11 @@ export const state = {
   chargeStartedAt: null,
   chargeBeamStartedAt: null,
   isAimingArc: false,
-  arcCurve: loadSavedArcCurve(),
+  arcCurve: ARC_CURVE_DEFAULT,
+  isAimingWall: false,
+  wallMode: 3,
   isBeaming: false,
-  isDraining: false,
-  isReflecting: false,
+  beamStraight: false,
   lastBeamTickAt: 0,
   hasAuthoritativePlayerState: false,
   isHost: false,

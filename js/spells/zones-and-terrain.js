@@ -6,36 +6,87 @@ import { damagePvpPlayer } from '../scenes/pvp-arena.js';
 
 const WALL_COOLDOWN_MS = 1200;
 const WALL_DURATION_MS = 6000;
-const WALL_RADIUS = 38;
-const ICE_SLOW_RADIUS = 115;
+const PILLAR_RADIUS = 13;
+const PILLAR_SPACING = 30;
+const RING_COUNT = 8;
+const RING_RADIUS = 56;
+const ICE_SLOW_RADIUS = 95;
 
-export function spawnWall(player, element, x, y, now = performance.now()) {
+export const WALL_MODES = [3, 4, 5, 6, 'circle'];
+export const WALL_MODE_DEFAULT = 3;
+
+export function normalizeWallMode(mode) {
+  return WALL_MODES.includes(mode) ? mode : WALL_MODE_DEFAULT;
+}
+
+export function stepWallMode(current, deltaY) {
+  const norm = normalizeWallMode(current);
+  const idx = WALL_MODES.indexOf(norm);
+  const dir = deltaY > 0 ? 1 : -1;
+  const nextIdx = (idx + dir + WALL_MODES.length) % WALL_MODES.length;
+  return WALL_MODES[nextIdx];
+}
+
+export function computeWallPillarPoints(centerX, centerY, angle, mode = WALL_MODE_DEFAULT) {
+  const norm = normalizeWallMode(mode);
+  const points = [];
+
+  if (norm === 'circle') {
+    for (let i = 0; i < RING_COUNT; i++) {
+      const a = angle + (Math.PI * 2 * i) / RING_COUNT;
+      points.push({
+        x: centerX + Math.cos(a) * RING_RADIUS,
+        y: centerY + Math.sin(a) * RING_RADIUS
+      });
+    }
+    return points;
+  }
+
+  const count = Number(norm) || 3;
+  const perpX = -Math.sin(angle);
+  const perpY = Math.cos(angle);
+  for (let i = 0; i < count; i++) {
+    const offset = (i - (count - 1) / 2) * PILLAR_SPACING;
+    points.push({
+      x: centerX + perpX * offset,
+      y: centerY + perpY * offset
+    });
+  }
+  return points;
+}
+
+export function spawnWall(player, element, x, y, now = performance.now(), angle = null, mode = WALL_MODE_DEFAULT) {
   if (!player || isPetrified(player, now) || !Object.hasOwn(ELEMENT_COLORS, element)) return false;
   if (now - (player.lastWallAt ?? -Infinity) < WALL_COOLDOWN_MS) return false;
   player.lastWallAt = now;
 
   const scene = getActiveScene();
-  const wx = Math.max(WALL_RADIUS, Math.min(scene.width - WALL_RADIUS, x));
-  const wy = Math.max(WALL_RADIUS, Math.min(scene.height - WALL_RADIUS, y));
-  const id = `wall:${player.id}:${now}`;
-
+  const castAngle = Number.isFinite(angle) ? angle : Math.atan2(y - player.y, x - player.x);
+  player.angle = castAngle;
   const passable = element === 'fire';
-  const wall = {
-    id,
-    ownerId: player.id,
-    element,
-    x: wx,
-    y: wy,
-    radius: WALL_RADIUS,
-    passable,
-    startTime: now,
-    duration: WALL_DURATION_MS,
-    nextTickAt: now + 350,
-    obstacleRef: passable ? null : { x: wx, y: wy, radius: WALL_RADIUS, kind: 'wall', wallId: id }
-  };
+  const rawPoints = computeWallPillarPoints(x, y, castAngle, mode);
 
-  if (wall.obstacleRef) scene.obstacles.push(wall.obstacleRef);
-  state.walls.set(id, wall);
+  rawPoints.forEach((pt, idx) => {
+    const wx = Math.max(PILLAR_RADIUS, Math.min(scene.width - PILLAR_RADIUS, pt.x));
+    const wy = Math.max(PILLAR_RADIUS, Math.min(scene.height - PILLAR_RADIUS, pt.y));
+    const id = `wall:${player.id}:${now}:${idx}`;
+    const wall = {
+      id,
+      ownerId: player.id,
+      element,
+      x: wx,
+      y: wy,
+      radius: PILLAR_RADIUS,
+      passable,
+      startTime: now,
+      duration: WALL_DURATION_MS,
+      nextTickAt: now + 350,
+      obstacleRef: passable ? null : { x: wx, y: wy, radius: PILLAR_RADIUS, kind: 'wall', wallId: id }
+    };
+    if (wall.obstacleRef) scene.obstacles.push(wall.obstacleRef);
+    state.walls.set(id, wall);
+  });
+
   return true;
 }
 
@@ -55,10 +106,6 @@ export function destroyIceWallAt(x, y, radius = 12) {
   }
   return destroyed;
 }
-
-export function spawnGround() { return false; }
-export function spawnRune() { return false; }
-
 export function updateZonesAndTerrain(now) {
   const scene = getActiveScene();
 
@@ -76,7 +123,6 @@ export function updateZonesAndTerrain(now) {
     wall.nextTickAt = now + 500;
 
     if (wall.element === 'fire') {
-      // Passable fire wall ignites enemies who step into it
       for (const target of scene.targets || []) {
         if (Math.hypot(wall.x - target.x, wall.y - target.y) <= wall.radius + target.radius) {
           dealSpellDamage(id, 'fire', target.x, target.y, now, 1);
@@ -93,7 +139,6 @@ export function updateZonesAndTerrain(now) {
         }
       }
     } else if (wall.element === 'water') {
-      // Solid ice wall slows non-friendly entities who come close
       for (const target of scene.targets || []) {
         if (Math.hypot(wall.x - target.x, wall.y - target.y) <= ICE_SLOW_RADIUS + target.radius) {
           applyElementStatus(target, 'water', now, { slowMs: 900 });
@@ -109,28 +154,42 @@ export function updateZonesAndTerrain(now) {
   }
 }
 
+export function drawWallPreview(ctx, casterX, casterY, targetX, targetY, element, mode = WALL_MODE_DEFAULT) {
+  const angle = Math.atan2(targetY - casterY, targetX - casterX);
+  const points = computeWallPillarPoints(targetX, targetY, angle, mode);
+  const color = ELEMENT_COLORS[element] || '#ef4444';
+
+  ctx.save();
+  ctx.globalAlpha = 0.45;
+  ctx.fillStyle = color;
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 1.5;
+  for (const pt of points) {
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, PILLAR_RADIUS, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  ctx.globalAlpha = 0.95;
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = '700 12px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  const label = mode === 'circle' ? 'Ring (8)' : `${mode} Pillars`;
+  ctx.fillText(label, targetX, targetY - (mode === 'circle' ? RING_RADIUS : 22) - 8);
+  ctx.restore();
+}
+
 export function drawZonesAndTerrain(ctx, now) {
   for (const wall of state.walls.values()) {
-    const color = ELEMENT_COLORS[wall.element] || '#94a3b8';
+    const color = ELEMENT_COLORS[wall.element] || '#ef4444';
     const remaining = Math.max(0, 1 - (now - wall.startTime) / wall.duration);
     ctx.save();
-
-    if (wall.element === 'water') {
-      ctx.globalAlpha = 0.12 * remaining;
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.arc(wall.x, wall.y, ICE_SLOW_RADIUS, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    ctx.globalAlpha = (wall.passable ? 0.35 : 0.55) * remaining;
+    ctx.globalAlpha = (wall.passable ? 0.78 : 0.95) * remaining;
     ctx.fillStyle = color;
-    ctx.strokeStyle = wall.element === 'water' ? '#e0f2fe' : '#f8fafc';
-    ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.arc(wall.x, wall.y, wall.radius, 0, Math.PI * 2);
     ctx.fill();
-    ctx.stroke();
     ctx.restore();
   }
 }

@@ -8,7 +8,7 @@ import { spawnElementalProjectile, updateArcProjectiles, stepArcCurve } from './
 import { castBlink } from './spells/elemental-blink.js';
 import { spawnShield, updateShields } from './spells/elemental-shield.js';
 import { castElementalBuff } from './spells/self-buffs.js';
-import { spawnWall, updateZonesAndTerrain } from './spells/zones-and-terrain.js';
+import { spawnWall, updateZonesAndTerrain, stepWallMode } from './spells/zones-and-terrain.js';
 import { updateStatuses } from './spells/status-effects.js';
 import { updateDummies } from './dummy-players.js';
 import {
@@ -109,6 +109,36 @@ function finishArcAim() {
   if (spawned && state.isHost) broadcastWorldState();
 }
 
+function finishWallAim() {
+  if (!state.isAimingWall) return;
+  state.isAimingWall = false;
+
+  const now = performance.now();
+  const player = state.players.get(state.myId);
+  if (!player || isPetrified(player, now) || player.deadUntil > now) return;
+
+  const targetX = state.mouse.x;
+  const targetY = state.mouse.y;
+  const angle = Math.atan2(targetY - player.y, targetX - player.x);
+  player.angle = angle;
+
+  if (state.hostConn) {
+    send(state.hostConn, {
+      type: 'cast-spell',
+      spellId: 'elemental-wall',
+      element: state.selectedElement,
+      x: targetX,
+      y: targetY,
+      angle,
+      wallMode: state.wallMode
+    });
+    return;
+  }
+
+  const spawned = spawnWall(player, state.selectedElement, targetX, targetY, now, angle, state.wallMode);
+  if (spawned && state.isHost) broadcastWorldState();
+}
+
 function castInstantSpell(spellId) {
   const now = performance.now();
   const player = state.players.get(state.myId);
@@ -135,7 +165,6 @@ function castInstantSpell(spellId) {
   else if (spellId === 'elemental-blink') spawned = castBlink(player, state.selectedElement, targetX, targetY, now);
   else if (spellId === 'elemental-shield') spawned = spawnShield(player, state.selectedElement, now);
   else if (spellId === 'elemental-buff') spawned = castElementalBuff(player, state.selectedElement, now);
-  else if (spellId === 'elemental-wall') spawned = spawnWall(player, state.selectedElement, targetX, targetY, now);
 
   if (spawned && state.isHost) broadcastWorldState();
 }
@@ -150,6 +179,10 @@ window.addEventListener('wheel', (event) => {
     const player = state.players.get(state.myId);
     if (player) player.arcCurve = state.arcCurve;
     sendLocalPlayerState();
+    return;
+  }
+  if (state.isAimingWall) {
+    state.wallMode = stepWallMode(state.wallMode, event.deltaY);
     return;
   }
   if (state.isBeaming) {
@@ -170,6 +203,7 @@ window.addEventListener('keydown', (event) => {
     event.preventDefault();
     stopHeldChannels();
     state.isAimingArc = false;
+    state.isAimingWall = false;
     setMenuOpen(!state.menuOpen);
     return;
   }
@@ -188,6 +222,7 @@ window.addEventListener('keyup', (event) => state.keys.delete(event.code));
 window.addEventListener('blur', () => {
   state.keys.clear();
   finishArcAim();
+  finishWallAim();
   stopHeldChannels();
 });
 
@@ -203,7 +238,7 @@ dom.canvas.addEventListener('pointerdown', (event) => {
   setLastUsedSlot(slot);
 
   const spellId = state.spellBindings[slot];
-  const isBusy = heldChannelSlot !== null || state.isAimingArc;
+  const isBusy = heldChannelSlot !== null || state.isAimingArc || state.isAimingWall;
 
   if (spellId === 'elemental-projectile') {
     if (isBusy) return;
@@ -216,6 +251,11 @@ dom.canvas.addEventListener('pointerdown', (event) => {
       player.arcCurve = state.arcCurve;
     }
     sendLocalPlayerState();
+    if (dom.canvas.setPointerCapture) dom.canvas.setPointerCapture(event.pointerId);
+  } else if (spellId === 'elemental-wall') {
+    if (isBusy) return;
+    updateMouseWorldCoords(event.clientX, event.clientY);
+    state.isAimingWall = true;
     if (dom.canvas.setPointerCapture) dom.canvas.setPointerCapture(event.pointerId);
   } else if (spellId === 'elemental-beam') {
     if (isBusy) return;
@@ -236,7 +276,7 @@ dom.canvas.addEventListener('pointerdown', (event) => {
 
 dom.canvas.addEventListener('mousemove', (event) => updateMouseWorldCoords(event.clientX, event.clientY));
 window.addEventListener('pointermove', (event) => {
-  if (heldChannelSlot !== null || state.isAimingArc) {
+  if (heldChannelSlot !== null || state.isAimingArc || state.isAimingWall) {
     updateMouseWorldCoords(event.clientX, event.clientY);
     if (heldChannelSlot && (event.buttons & SLOT_TO_BUTTON_MASK[heldChannelSlot]) === 0) stopHeldChannels();
   }
@@ -246,11 +286,13 @@ window.addEventListener('pointerup', (event) => {
   if (!slot) return;
   const spellId = state.spellBindings[slot];
   if (spellId === 'elemental-projectile') finishArcAim();
+  if (spellId === 'elemental-wall') finishWallAim();
   if (slot === heldChannelSlot) stopHeldChannels();
 });
 window.addEventListener('pointercancel', (event) => {
   if (heldChannelSlot && (event.buttons & SLOT_TO_BUTTON_MASK[heldChannelSlot]) !== 0) return;
   finishArcAim();
+  finishWallAim();
   stopHeldChannels();
 });
 window.addEventListener('resize', fitArena);
@@ -262,6 +304,7 @@ initUiEvents(startHostOrJoin, () => {
 });
 resetPlayersForScene(() => {
   state.isAimingArc = false;
+  state.isAimingWall = false;
   stopHeldChannels();
   setElementSelectionLocked(false);
 });
@@ -281,6 +324,7 @@ function frame(now) {
   if (!state.hostConn) {
     getActiveScene().update(now, () => {
       state.isAimingArc = false;
+      state.isAimingWall = false;
       stopHeldChannels();
       setElementSelectionLocked(false);
     });

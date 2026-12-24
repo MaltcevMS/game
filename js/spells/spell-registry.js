@@ -29,6 +29,17 @@ const ELEMENTAL_AOE_ICON_SVG = `<svg viewBox="0 0 36 36" width="24" height="24" 
   <circle cx="18" cy="18" r="7.5" fill="none" stroke="rgba(248, 250, 252, 0.45)" stroke-width="1.3" />
 </svg>`;
 
+const ELEMENTAL_BEAM_ICON_SVG = `<svg viewBox="0 0 36 36" width="24" height="24" aria-hidden="true" style="display:block">
+  <path d="M 6 30 C 10 14, 26 22, 30 6" fill="none" stroke="rgba(239, 68, 68, 0.35)" stroke-width="8" stroke-linecap="round" />
+  <path d="M 6 30 C 10 14, 26 22, 30 6" fill="none" stroke="#ef4444" stroke-width="3.6" stroke-linecap="round" />
+</svg>`;
+
+const ELEMENTAL_WALL_ICON_SVG = `<svg viewBox="0 0 36 36" width="24" height="24" aria-hidden="true" style="display:block">
+  <circle cx="9" cy="18" r="4.6" fill="#ef4444" />
+  <circle cx="18" cy="18" r="4.6" fill="#ef4444" />
+  <circle cx="27" cy="18" r="4.6" fill="#ef4444" />
+</svg>`;
+
 export const SPELLS = [
   {
     id: 'elemental-projectile',
@@ -54,7 +65,8 @@ export const SPELLS = [
     id: 'elemental-beam',
     name: 'Elemental Beam',
     category: 'Beams & Channeled',
-    icon: '🔦',
+    icon: '〰️',
+    iconHtml: ELEMENTAL_BEAM_ICON_SVG,
     description: 'Channels a beam (mouse wheel switches wave/straight; hold Shift for 3-beam spread).',
     tags: ['CHANNELED', 'WAVE/STRAIGHT', 'SHIFT-3X'],
     implemented: true
@@ -91,8 +103,9 @@ export const SPELLS = [
     name: 'Elemental Wall',
     category: 'Zones, Traps & Terrain',
     icon: '🧱',
-    description: 'Fire: passable wall igniting enemies. Ice: solid wall slowing nearby enemies (destructible by Fire). Stone: solid wall.',
-    tags: ['TERRAIN', 'IGNITE/SLOW', 'DESTRUCTIBLE-ICE'],
+    iconHtml: ELEMENTAL_WALL_ICON_SVG,
+    description: 'Hold to aim wall formation; scroll mouse wheel for 3, 4, 5, 6 pillars or a full ring. Fire ignites, Ice slows & melts to Fire, Stone blocks.',
+    tags: ['HOLD-AIM', '3-6 / RING', 'ELEMENTAL'],
     implemented: true
   }
 ];
