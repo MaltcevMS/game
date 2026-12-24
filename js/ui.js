@@ -1,64 +1,65 @@
-import { ELEMENT_COLORS, PLAYER_COLORS, DEFAULT_PLAYER_COLOR } from './config.js';
+import { CANVAS_WIDTH, CANVAS_HEIGHT, ELEMENT_COLORS, PLAYER_COLORS } from './config.js';
 import { state } from './state.js';
 import { SCENES, getActiveScene } from './scenes/scene-manager.js';
 import { SPELLS, DEFAULT_BINDINGS, getSpellById } from './spells/spell-registry.js';
 import { insertDummyPlayer, clearDummyPlayers, hasDummyPlayers } from './dummy-players.js';
 
 export const dom = {
-  arenaShell: document.getElementById('arenaShell'),
-  canvas: document.getElementById('arena'),
-  menuBackdrop: document.getElementById('menuBackdrop'),
-  menuToggleBtn: document.getElementById('menuToggleBtn'),
-  menuCloseBtn: document.getElementById('menuCloseBtn'),
-  tabButtons: Array.from(document.querySelectorAll('.menu-tab')),
-  tabPanels: Array.from(document.querySelectorAll('.tab-panel')),
+  arenaStage: document.getElementById('arenaStage'),
+  canvas: document.getElementById('gameCanvas'),
+  featureExplorer: document.getElementById('featureExplorer'),
+  sceneSearch: document.getElementById('sceneSearch'),
+  bossesFolder: document.getElementById('bossesFolder'),
+  bossesScenes: document.getElementById('bossesScenes'),
+  roomsFolder: document.getElementById('roomsFolder'),
+  roomsScenes: document.getElementById('roomsScenes'),
+  insertDummyBtn: document.getElementById('insertDummyBtn'),
+  clearDummiesBtn: document.getElementById('clearDummiesBtn'),
+  bottomHud: document.getElementById('bottomHud'),
+  hudHpFill: document.getElementById('hudHpFill'),
+  hudHpText: document.getElementById('hudHpText'),
+  scenePanelBtn: document.getElementById('scenePanelBtn'),
+  menuBtn: document.getElementById('menuBtn'),
+  gameMenu: document.getElementById('gameMenu'),
+  closeMenuBtn: document.getElementById('closeMenuBtn'),
+  tabConnectionBtn: document.getElementById('tabConnectionBtn'),
+  tabSettingsBtn: document.getElementById('tabSettingsBtn'),
+  panelConnection: document.getElementById('panelConnection'),
+  panelSettings: document.getElementById('panelSettings'),
   playerNameInput: document.getElementById('playerNameInput'),
-  colorSwatches: document.getElementById('colorSwatches'),
-  mouseSlotGrid: document.getElementById('mouseSlotGrid'),
-  grimoireOverlay: document.getElementById('grimoireOverlay'),
-  grimoireTitle: document.getElementById('grimoireTitle'),
+  playerColorPicker: document.getElementById('playerColorPicker'),
+  joinInput: document.getElementById('joinInput'),
+  statusText: document.getElementById('status'),
+  hostJoinBtn: document.getElementById('hostOrJoinBtn'),
+  resetBindingsBtn: document.getElementById('resetBindingsBtn'),
+  settingsOkBtn: document.getElementById('settingsOkBtn'),
+  settingsCancelBtn: document.getElementById('settingsCancelBtn'),
+  spellGrimoire: document.getElementById('spellGrimoire'),
+  grimoireTargetLabel: document.getElementById('grimoireTargetLabel'),
   grimoireCloseBtn: document.getElementById('grimoireCloseBtn'),
   grimoireSearchInput: document.getElementById('grimoireSearchInput'),
   grimoireCategorySelect: document.getElementById('grimoireCategorySelect'),
   grimoireExpandAllBtn: document.getElementById('grimoireExpandAllBtn'),
   grimoireCollapseAllBtn: document.getElementById('grimoireCollapseAllBtn'),
   grimoireBody: document.getElementById('grimoireBody'),
-  saveSettingsBtn: document.getElementById('saveSettingsBtn'),
-  resetSettingsBtn: document.getElementById('resetSettingsBtn'),
-  settingsStatus: document.getElementById('settingsStatus'),
-  joinInput: document.getElementById('joinInput'),
-  hostJoinBtn: document.getElementById('hostJoinBtn'),
-  statusText: document.getElementById('statusText'),
-  sceneExplorer: document.getElementById('sceneExplorer'),
-  sceneExplorerToggle: document.getElementById('sceneExplorerToggle'),
-  sceneTree: document.getElementById('sceneTree'),
-  elementHud: document.getElementById('elementHud'),
-  elementPills: Array.from(document.querySelectorAll('.element-pill')),
-  hudSlotLmb: document.getElementById('hudSlotLmb'),
-  hudSlotMmb: document.getElementById('hudSlotMmb'),
-  hudSlotRmb: document.getElementById('hudSlotRmb'),
-  insertDummyBtn: document.getElementById('insertDummyBtn'),
-  removeDummyBtn: document.getElementById('removeDummyBtn'),
-  dummyModalBackdrop: document.getElementById('dummyModalBackdrop'),
-  dummyModalCloseBtn: document.getElementById('dummyModalCloseBtn'),
-  dummySpellSelect: document.getElementById('dummySpellSelect'),
+  dummyModal: document.getElementById('dummyModal'),
+  dummyCloseBtn: document.getElementById('dummyCloseBtn'),
   dummyElementSelect: document.getElementById('dummyElementSelect'),
-  dummyIntervalInput: document.getElementById('dummyIntervalInput'),
+  dummySpellSelect: document.getElementById('dummySpellSelect'),
+  dummyIntervalSelect: document.getElementById('dummyIntervalSelect'),
   dummyAimSelect: document.getElementById('dummyAimSelect'),
-  dummyCancelBtn: document.getElementById('dummyCancelBtn'),
-  dummySpawnConfirmBtn: document.getElementById('dummySpawnConfirmBtn')
+  dummyConfirmBtn: document.getElementById('dummyConfirmBtn'),
+  dummyCancelBtn: document.getElementById('dummyCancelBtn')
 };
 
 const SLOT_LABELS = {
   lmb: 'LEFT CLICK (LMB)',
-  mmb: 'MIDDLE CLICK (MMB)',
+  mmb: 'MIDDLE CLICK / WHEEL (MMB)',
   rmb: 'RIGHT CLICK (RMB)'
 };
 
 let onSceneSelect = null;
 let elementSelectionLocked = false;
-let draftName = state.playerName;
-let draftColor = state.playerColor;
 let draftBindings = { ...state.spellBindings };
 let activeSlot = null;
 
@@ -82,41 +83,43 @@ export function setNetworkUiLocked(locked) {
 }
 
 export function setSceneExplorerVisible(visible) {
-  if (dom.sceneExplorer) dom.sceneExplorer.hidden = !visible;
+  if (dom.featureExplorer) dom.featureExplorer.hidden = !visible;
+  if (dom.scenePanelBtn) {
+    dom.scenePanelBtn.hidden = !visible;
+    dom.scenePanelBtn.setAttribute('aria-expanded', String(visible));
+    dom.scenePanelBtn.textContent = visible ? 'Hide scenes' : 'Show scenes';
+  }
 }
 
 export function setSceneExplorerCollapsed(collapsed) {
-  if (!dom.sceneExplorer || !dom.sceneExplorerToggle) return;
-  dom.sceneExplorer.classList.toggle('is-collapsed', collapsed);
-  dom.sceneExplorerToggle.setAttribute('aria-expanded', String(!collapsed));
+  setSceneExplorerVisible(!collapsed);
 }
 
 export function fitArena() {
-  if (!dom.arenaShell || !dom.canvas) return;
-  const maxWidth = Math.max(240, window.innerWidth - 32);
-  const maxHeight = Math.max(135, window.innerHeight - 32);
-  const scale = Math.min(maxWidth / dom.canvas.width, maxHeight / dom.canvas.height);
-  dom.arenaShell.style.width = `${Math.floor(dom.canvas.width * scale)}px`;
-  dom.arenaShell.style.height = `${Math.floor(dom.canvas.height * scale)}px`;
+  if (!dom.canvas) return;
+  const maxWidth = Math.max(240, window.innerWidth - 24);
+  const maxHeight = Math.max(135, window.innerHeight - 105);
+  const scale = Math.min(maxWidth / CANVAS_WIDTH, maxHeight / CANVAS_HEIGHT);
+  dom.canvas.style.width = `${Math.floor(CANVAS_WIDTH * scale)}px`;
+  dom.canvas.style.height = `${Math.floor(CANVAS_HEIGHT * scale)}px`;
 }
 
 export function setMenuOpen(open) {
   state.menuOpen = Boolean(open);
   if (state.menuOpen) {
     state.keys.clear();
-    syncDraftsFromState();
+    draftBindings = { ...state.spellBindings };
+    renderMouseSlots();
   } else {
     closeGrimoire();
   }
-  if (dom.menuBackdrop) dom.menuBackdrop.classList.toggle('is-open', state.menuOpen);
-  if (dom.menuToggleBtn) dom.menuToggleBtn.setAttribute('aria-expanded', String(state.menuOpen));
+  if (dom.gameMenu) dom.gameMenu.hidden = !state.menuOpen;
+  if (dom.menuBtn) dom.menuBtn.setAttribute('aria-expanded', String(state.menuOpen));
   if (!state.menuOpen && dom.canvas) dom.canvas.focus();
 }
 
 export function setElementSelectionLocked(locked) {
   elementSelectionLocked = locked;
-  dom.elementHud?.classList.toggle('is-locked', locked);
-  for (const pill of dom.elementPills) pill.disabled = locked;
 }
 export function selectElement(element) {
   if (elementSelectionLocked || !Object.hasOwn(ELEMENT_COLORS, element)) return;
@@ -129,9 +132,6 @@ export function selectElement(element) {
   if (player) {
     player.chargeElement = element;
     player.beamElement = element;
-  }
-  for (const pill of dom.elementPills) {
-    pill.setAttribute('aria-pressed', String(pill.dataset.element === element));
   }
   renderBottomHud();
 }
@@ -157,96 +157,94 @@ export function cycleLastUsedSlotSpell(dir = 1) {
 }
 
 export function renderBottomHud() {
-  const slots = [
-    { key: 'lmb', el: dom.hudSlotLmb },
-    { key: 'mmb', el: dom.hudSlotMmb },
-    { key: 'rmb', el: dom.hudSlotRmb }
-  ];
   const color = ELEMENT_COLORS[state.selectedElement] || '#f8fafc';
-  for (const { key, el } of slots) {
-    if (!el) continue;
-    const spell = getSpellById(state.spellBindings[key]);
-    el.classList.toggle('is-active-slot', state.lastUsedSlot === key);
-    el.style.setProperty('--active-el-color', color);
-    applySpellIcon(el.querySelector('[data-hud-icon]'), spell);
-    const nameEl = el.querySelector('[data-hud-name]');
-    if (nameEl) nameEl.textContent = spell.name;
+  for (const wrap of document.querySelectorAll('.hud-slot-wrap')) {
+    const slot = wrap.dataset.hudSlot;
+    const spell = getSpellById(state.spellBindings[slot]);
+    const isActive = state.lastUsedSlot === slot;
+    wrap.classList.toggle('is-active', isActive);
+    const box = wrap.querySelector('.hud-spell-box');
+    if (box) box.style.borderColor = isActive ? color : '';
+    applySpellIcon(wrap.querySelector('[data-hud-icon]'), spell);
+    for (const btn of wrap.querySelectorAll('.hud-cycle-btn')) btn.hidden = !isActive;
+  }
+
+  const localPlayer = state.players.get(state.myId);
+  if (localPlayer && dom.hudHpFill && dom.hudHpText) {
+    const hp = Math.max(0, Math.min(10, Math.round(localPlayer.hp ?? 10)));
+    dom.hudHpFill.style.width = `${(hp / 10) * 100}%`;
+    dom.hudHpText.textContent = `${hp}/10`;
   }
 }
 
 export function renderSceneExplorer() {
-  if (!dom.sceneTree) return;
+  if (!dom.bossesScenes || !dom.roomsScenes) return;
   const active = getActiveScene();
-  const folders = new Map();
+  const query = (dom.sceneSearch?.value || '').trim().toLowerCase();
+
+  dom.bossesScenes.replaceChildren();
+  dom.roomsScenes.replaceChildren();
+
   for (const scene of SCENES) {
-    if (!folders.has(scene.folder)) folders.set(scene.folder, []);
-    folders.get(scene.folder).push(scene);
-  }
-
-  dom.sceneTree.replaceChildren();
-  for (const [folderName, scenes] of folders) {
-    const group = document.createElement('div');
-    group.className = 'scene-folder';
-
-    const label = document.createElement('div');
-    label.className = 'scene-folder-label';
-    label.textContent = folderName;
-    group.appendChild(label);
-
-    for (const scene of scenes) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'scene-item';
-      btn.textContent = scene.name;
-      btn.setAttribute('aria-current', String(scene.id === active.id));
-      btn.addEventListener('click', () => onSceneSelect?.(scene.id));
-      group.appendChild(btn);
-    }
-    dom.sceneTree.appendChild(group);
+    if (query && !scene.name.toLowerCase().includes(query)) continue;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'scene-item';
+    btn.textContent = scene.name;
+    btn.setAttribute('aria-current', String(scene.id === active.id));
+    btn.addEventListener('click', () => onSceneSelect?.(scene.id));
+    if (scene.folder === 'Rooms') dom.roomsScenes.appendChild(btn);
+    else dom.bossesScenes.appendChild(btn);
   }
 }
 
 function renderColorSwatches() {
-  if (!dom.colorSwatches) return;
-  dom.colorSwatches.replaceChildren();
+  if (!dom.playerColorPicker) return;
+  dom.playerColorPicker.replaceChildren();
   for (const color of PLAYER_COLORS) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'color-swatch';
     btn.style.background = color;
     btn.setAttribute('aria-label', `Color ${color}`);
-    btn.setAttribute('aria-pressed', String(draftColor === color));
+    btn.setAttribute('aria-checked', String(state.playerColor === color));
     btn.addEventListener('click', () => {
-      draftColor = color;
+      state.playerColor = color;
+      localStorage.setItem('ea_player_color', color);
+      const localPlayer = state.players.get(state.myId);
+      if (localPlayer) localPlayer.color = color;
       renderColorSwatches();
     });
-    dom.colorSwatches.appendChild(btn);
+    dom.playerColorPicker.appendChild(btn);
   }
 }
 
 function renderMouseSlots() {
-  if (!dom.mouseSlotGrid) return;
-  for (const slotBtn of dom.mouseSlotGrid.querySelectorAll('.mouse-slot-card')) {
+  for (const slotBtn of document.querySelectorAll('.mouse-slot')) {
     const slot = slotBtn.dataset.slot;
     const spell = getSpellById(draftBindings[slot]);
     applySpellIcon(slotBtn.querySelector('[data-slot-icon]'), spell);
     const nameEl = slotBtn.querySelector('[data-slot-name]');
+    const catEl = slotBtn.querySelector('[data-slot-cat]');
     if (nameEl) nameEl.textContent = spell.name;
+    if (catEl) catEl.textContent = spell.category;
   }
 }
 
 function openGrimoireForSlot(slot) {
   activeSlot = slot;
-  if (dom.grimoireTitle) dom.grimoireTitle.textContent = `ASSIGN ABILITY — ${SLOT_LABELS[slot] || slot.toUpperCase()}`;
+  if (dom.grimoireTargetLabel) {
+    dom.grimoireTargetLabel.textContent = `ASSIGN ABILITY — ${SLOT_LABELS[slot] || slot.toUpperCase()}`;
+  }
   if (dom.grimoireSearchInput) dom.grimoireSearchInput.value = '';
   renderGrimoireBody();
-  dom.grimoireOverlay?.classList.add('is-open');
+  if (dom.spellGrimoire) dom.spellGrimoire.hidden = false;
   dom.grimoireSearchInput?.focus();
 }
 
 function closeGrimoire() {
   activeSlot = null;
-  dom.grimoireOverlay?.classList.remove('is-open');
+  if (dom.spellGrimoire) dom.spellGrimoire.hidden = true;
 }
 function renderGrimoireBody() {
   if (!dom.grimoireBody) return;
@@ -314,57 +312,15 @@ function renderGrimoireBody() {
   dom.grimoireBody.replaceChildren(table);
 }
 
-function syncDraftsFromState() {
-  draftName = state.playerName;
-  draftColor = state.playerColor;
-  draftBindings = { ...state.spellBindings };
-  if (dom.playerNameInput) dom.playerNameInput.value = draftName;
-  if (dom.settingsStatus) dom.settingsStatus.textContent = '';
-  renderColorSwatches();
-  renderMouseSlots();
-}
-
-function saveSettings(onSettingsSaved) {
-  const cleanName = (dom.playerNameInput?.value || '').trim().slice(0, 16);
-  state.playerName = cleanName;
-  state.playerColor = draftColor;
-  state.spellBindings = { ...draftBindings };
-
-  localStorage.setItem('ea_player_name', state.playerName);
-  localStorage.setItem('ea_player_color', state.playerColor);
-  localStorage.setItem('ea_spell_bindings', JSON.stringify(state.spellBindings));
-
-  const localPlayer = state.players.get(state.myId);
-  if (localPlayer) {
-    localPlayer.name = state.playerName;
-    localPlayer.color = state.playerColor;
-  }
-
-  renderBottomHud();
-  if (dom.settingsStatus) dom.settingsStatus.textContent = 'Settings saved!';
-  if (onSettingsSaved) onSettingsSaved();
-}
-
-function resetSettings(onSettingsSaved) {
-  draftName = '';
-  draftColor = DEFAULT_PLAYER_COLOR;
-  draftBindings = { ...DEFAULT_BINDINGS };
-  if (dom.playerNameInput) dom.playerNameInput.value = '';
-  renderColorSwatches();
-  renderMouseSlots();
-  saveSettings(onSettingsSaved);
-  if (dom.settingsStatus) dom.settingsStatus.textContent = 'Reset to defaults.';
-}
-
 export function updateDummyControlsUi() {
-  if (!dom.insertDummyBtn || !dom.removeDummyBtn) return;
+  if (!dom.insertDummyBtn || !dom.clearDummiesBtn) return;
   const isClient = Boolean(state.hostConn);
   dom.insertDummyBtn.hidden = isClient;
-  dom.removeDummyBtn.hidden = isClient || !hasDummyPlayers();
+  dom.clearDummiesBtn.hidden = isClient || !hasDummyPlayers();
 }
 
 function openDummyModal() {
-  if (state.hostConn || !dom.dummyModalBackdrop) return;
+  if (state.hostConn || !dom.dummyModal) return;
   if (dom.dummySpellSelect && dom.dummySpellSelect.options.length === 0) {
     for (const spell of SPELLS) {
       const opt = document.createElement('option');
@@ -374,70 +330,104 @@ function openDummyModal() {
       dom.dummySpellSelect.appendChild(opt);
     }
   }
-  dom.dummyModalBackdrop.classList.add('is-open');
+  dom.dummyModal.hidden = false;
 }
 
 function closeDummyModal() {
-  dom.dummyModalBackdrop?.classList.remove('is-open');
+  if (dom.dummyModal) dom.dummyModal.hidden = true;
 }
 
 export function initUiEvents(onHostOrJoin, onSettingsSaved) {
-  dom.menuToggleBtn?.addEventListener('click', () => setMenuOpen(!state.menuOpen));
-  dom.menuCloseBtn?.addEventListener('click', () => setMenuOpen(false));
-  dom.menuBackdrop?.addEventListener('click', (e) => {
-    if (e.target === dom.menuBackdrop) setMenuOpen(false);
+  dom.menuBtn?.addEventListener('click', () => setMenuOpen(!state.menuOpen));
+  dom.closeMenuBtn?.addEventListener('click', () => setMenuOpen(false));
+  dom.gameMenu?.addEventListener('click', (e) => {
+    if (e.target === dom.gameMenu) setMenuOpen(false);
   });
 
-  for (const tabBtn of dom.tabButtons) {
-    tabBtn.addEventListener('click', () => {
-      const targetTab = tabBtn.dataset.tab;
-      for (const b of dom.tabButtons) b.setAttribute('aria-selected', String(b === tabBtn));
-      for (const p of dom.tabPanels) p.classList.toggle('is-active', p.dataset.panel === targetTab);
-    });
+  dom.tabConnectionBtn?.addEventListener('click', () => {
+    dom.tabConnectionBtn.setAttribute('aria-selected', 'true');
+    dom.tabSettingsBtn?.setAttribute('aria-selected', 'false');
+    if (dom.panelConnection) dom.panelConnection.hidden = false;
+    if (dom.panelSettings) dom.panelSettings.hidden = true;
+  });
+
+  dom.tabSettingsBtn?.addEventListener('click', () => {
+    dom.tabSettingsBtn.setAttribute('aria-selected', 'true');
+    dom.tabConnectionBtn?.setAttribute('aria-selected', 'false');
+    if (dom.panelSettings) dom.panelSettings.hidden = false;
+    if (dom.panelConnection) dom.panelConnection.hidden = true;
+    draftBindings = { ...state.spellBindings };
+    renderMouseSlots();
+  });
+
+  for (const slotBtn of document.querySelectorAll('.mouse-slot')) {
+    slotBtn.addEventListener('click', () => openGrimoireForSlot(slotBtn.dataset.slot));
   }
 
-  for (const slotBtn of dom.mouseSlotGrid?.querySelectorAll('.mouse-slot-card') || []) {
-    slotBtn.addEventListener('click', () => openGrimoireForSlot(slotBtn.dataset.slot));
+  for (const cycleBtn of document.querySelectorAll('.hud-cycle-btn')) {
+    cycleBtn.addEventListener('click', () => cycleLastUsedSlotSpell(Number(cycleBtn.dataset.cycleDir) || 1));
   }
 
   dom.grimoireCloseBtn?.addEventListener('click', closeGrimoire);
   dom.grimoireSearchInput?.addEventListener('input', renderGrimoireBody);
-  dom.saveSettingsBtn?.addEventListener('click', () => saveSettings(onSettingsSaved));
-  dom.resetSettingsBtn?.addEventListener('click', () => resetSettings(onSettingsSaved));
+
+  dom.resetBindingsBtn?.addEventListener('click', () => {
+    draftBindings = { ...DEFAULT_BINDINGS };
+    renderMouseSlots();
+  });
+
+  dom.settingsOkBtn?.addEventListener('click', () => {
+    state.spellBindings = { ...draftBindings };
+    localStorage.setItem('ea_spell_bindings', JSON.stringify(state.spellBindings));
+    renderBottomHud();
+    if (onSettingsSaved) onSettingsSaved();
+    setMenuOpen(false);
+  });
+
+  dom.settingsCancelBtn?.addEventListener('click', () => {
+    draftBindings = { ...state.spellBindings };
+    setMenuOpen(false);
+  });
+
+  if (dom.playerNameInput) {
+    dom.playerNameInput.value = state.playerName;
+    dom.playerNameInput.addEventListener('input', () => {
+      state.playerName = dom.playerNameInput.value.trim().slice(0, 16);
+      localStorage.setItem('ea_player_name', state.playerName);
+      const localPlayer = state.players.get(state.myId);
+      if (localPlayer) localPlayer.name = state.playerName;
+    });
+  }
 
   if (dom.joinInput) dom.joinInput.value = localStorage.getItem('ea_room_code') || 'Arena1';
   dom.hostJoinBtn?.addEventListener('click', onHostOrJoin);
   dom.joinInput?.addEventListener('keydown', (e) => { if (e.key === 'Enter') onHostOrJoin(); });
 
-  dom.sceneExplorerToggle?.addEventListener('click', () => {
-    setSceneExplorerCollapsed(!dom.sceneExplorer?.classList.contains('is-collapsed'));
+  dom.sceneSearch?.addEventListener('input', renderSceneExplorer);
+  dom.scenePanelBtn?.addEventListener('click', () => {
+    setSceneExplorerVisible(Boolean(dom.featureExplorer?.hidden));
   });
 
-  for (const pill of dom.elementPills) {
-    pill.addEventListener('click', () => selectElement(pill.dataset.element));
-  }
-
   dom.insertDummyBtn?.addEventListener('click', openDummyModal);
-  dom.removeDummyBtn?.addEventListener('click', () => {
+  dom.clearDummiesBtn?.addEventListener('click', () => {
     clearDummyPlayers();
     updateDummyControlsUi();
   });
-  dom.dummyModalCloseBtn?.addEventListener('click', closeDummyModal);
+  dom.dummyCloseBtn?.addEventListener('click', closeDummyModal);
   dom.dummyCancelBtn?.addEventListener('click', closeDummyModal);
-  dom.dummyModalBackdrop?.addEventListener('click', (e) => {
-    if (e.target === dom.dummyModalBackdrop) closeDummyModal();
-  });
-  dom.dummySpawnConfirmBtn?.addEventListener('click', () => {
+  dom.dummyConfirmBtn?.addEventListener('click', () => {
     insertDummyPlayer({
       spellId: dom.dummySpellSelect?.value || 'elemental-projectile',
       element: dom.dummyElementSelect?.value || 'water',
-      intervalMs: Number(dom.dummyIntervalInput?.value) || 1500,
+      intervalMs: Number(dom.dummyIntervalSelect?.value) || 1500,
       aimMode: dom.dummyAimSelect?.value || 'player'
     });
     closeDummyModal();
     updateDummyControlsUi();
   });
 
+  renderColorSwatches();
+  renderMouseSlots();
   selectElement(state.selectedElement);
   renderBottomHud();
   updateDummyControlsUi();
