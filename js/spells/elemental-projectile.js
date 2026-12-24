@@ -11,7 +11,6 @@ export const ARC_CURVE_MIN = 0.0;
 export const ARC_CURVE_MAX = 1.0;
 export const ARC_CURVE_DEFAULT = 0.0;
 
-// 7 discrete trajectory modes in exact wheel-cycle order
 export const ARC_MODES = [-0.5, -1.0, 0, 0.5, 1.0, 'zigzag', 'wave'];
 const MODE_LABELS = {
   '-0.5': '-Half Radius',
@@ -195,36 +194,51 @@ export function spawnElementalProjectile(
   return true;
 }
 
-function triggerArcImpact(arc, now) {
-  if (state.hostConn) return;
+function checkProjectileCollisionAt(arc, checkX, checkY, hitRadius, now) {
   const scene = getActiveScene();
-  const hitRadius = ARC_IMPACT_RADIUS;
 
+  // 1. Arena bounds
+  if (checkX < -hitRadius || checkX > scene.width + hitRadius
+    || checkY < -hitRadius || checkY > scene.height + hitRadius) {
+    return true;
+  }
+
+  // 2. PvP destructible props (trees/crates/rocks) & scene obstacles
+  if (!state.hostConn && state.activeSceneId === 'pvp-arena') {
+    if (hitPvpPropAt(checkX, checkY, hitRadius, arc.element, now)) return true;
+  }
+  if (scene.obstacles.some((obs) => Math.hypot(checkX - obs.x, checkY - obs.y) <= obs.radius + hitRadius)) {
+    return true;
+  }
+
+  if (state.hostConn) return false;
+
+  // 3. Enemy players (only in PvP arena; friends in co-op scenes are ignored)
   if (state.activeSceneId === 'pvp-arena') {
-    hitPvpPropAt(arc.targetX, arc.targetY, hitRadius, arc.element, now);
     for (const p of state.players.values()) {
       if (p.id !== arc.ownerId && !(p.deadUntil > now)
-        && Math.hypot(arc.targetX - p.x, arc.targetY - p.y) <= PLAYER_HIT_RADIUS + hitRadius) {
-        damagePvpPlayer(p, arc.ownerId, arc.element, arc.targetX, arc.targetY, now, 1);
-        return;
+        && Math.hypot(checkX - p.x, checkY - p.y) <= PLAYER_HIT_RADIUS + hitRadius) {
+        damagePvpPlayer(p, arc.ownerId, arc.element, checkX, checkY, now, 1);
+        return true;
       }
     }
   }
 
   const projLike = {
     id: arc.id,
-    x: arc.targetX,
-    y: arc.targetY,
+    x: checkX,
+    y: checkY,
     vx: arc.targetX - arc.startX,
     vy: arc.targetY - arc.startY,
     element: arc.element,
     radius: hitRadius
   };
 
+  // 4. Scene targets (e.g. training dummies)
   let closestTarget = null;
   let closestDist = Infinity;
   for (const t of scene.targets || []) {
-    const dist = Math.hypot(arc.targetX - t.x, arc.targetY - t.y);
+    const dist = Math.hypot(checkX - t.x, checkY - t.y);
     if (dist <= (t.radius ?? 26) + hitRadius && dist < closestDist) {
       closestTarget = t;
       closestDist = dist;
@@ -237,29 +251,33 @@ function triggerArcImpact(arc, now) {
     state.floatingDamage.set(hitId, {
       id: hitId,
       element: arc.element,
-      x: arc.targetX,
-      y: arc.targetY,
+      x: checkX,
+      y: checkY,
       startTime: now,
       duration: 900
     });
-    return;
+    return true;
   }
 
+  // 5. Boss
   const boss = scene.boss;
-  if (boss && Math.hypot(arc.targetX - boss.x, arc.targetY - boss.y) <= boss.radius + hitRadius) {
+  if (boss && Math.hypot(checkX - boss.x, checkY - boss.y) <= boss.radius + hitRadius) {
     const blocked = scene.onProjectileHitBoss?.(projLike, now);
     if (!blocked) {
       const hitId = `${arc.id}:${++state.bossHitCount}`;
       state.floatingDamage.set(hitId, {
         id: hitId,
         element: arc.element,
-        x: arc.targetX,
-        y: arc.targetY,
+        x: checkX,
+        y: checkY,
         startTime: now,
         duration: 900
       });
     }
+    return true;
   }
+
+  return false;
 }
 function boostArcSpeed(arc) {
   if (arc.boosted) return;
@@ -356,8 +374,14 @@ export function updateArcProjectiles(deltaSeconds, now) {
     arc.trail.push({ x: pos.x, y: pos.y });
     if (arc.trail.length > 16) arc.trail.shift();
 
+    // Check mid-flight collision with any obstacle, prop, target, boss, or enemy player
+    if (checkProjectileCollisionAt(arc, arc.x, arc.y, PROJECTILE_RADIUS, now)) {
+      state.arcProjectiles.delete(id);
+      continue;
+    }
+
     if (t >= 1) {
-      triggerArcImpact(arc, now);
+      checkProjectileCollisionAt(arc, arc.targetX, arc.targetY, ARC_IMPACT_RADIUS, now);
       state.arcProjectiles.delete(id);
     }
   }
