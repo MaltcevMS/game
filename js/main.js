@@ -108,7 +108,7 @@ function finishArcAim() {
   sendLocalPlayerState();
 
   const now = performance.now();
-  if (!player || isPetrified(player, now)) return;
+  if (!player || isPetrified(player, now) || player.deadUntil > now) return;
 
   const targetX = state.mouse.x;
   const targetY = state.mouse.y;
@@ -138,8 +138,9 @@ function finishChargeBeam() {
   state.chargeBeamStartedAt = null;
   setElementSelectionLocked(false);
 
+  const now = performance.now();
   const player = state.players.get(state.myId);
-  if (!player || isPetrified(player, performance.now())) return;
+  if (!player || isPetrified(player, now) || player.deadUntil > now) return;
   const angle = Math.atan2(state.mouse.y - player.y, state.mouse.x - player.x);
   player.angle = angle;
 
@@ -159,7 +160,7 @@ function finishChargeBeam() {
 function castInstantSpell(spellId) {
   const now = performance.now();
   const player = state.players.get(state.myId);
-  if (!player || isPetrified(player, now)) return;
+  if (!player || isPetrified(player, now) || player.deadUntil > now) return;
 
   const targetX = state.mouse.x;
   const targetY = state.mouse.y;
@@ -207,9 +208,10 @@ function finishCharge() {
   state.chargeStartedAt = null;
   setElementSelectionLocked(false);
 
+  const now = performance.now();
   const player = state.players.get(state.myId);
   if (!player) return;
-  if (isPetrified(player, performance.now())) {
+  if (isPetrified(player, now) || player.deadUntil > now) {
     player.isCharging = false;
     player.chargeRatio = 0;
     return;
@@ -238,6 +240,7 @@ function finishCharge() {
   spawnVolley(player, getPlayerElements(player), player.angle, chargeRatio);
   clearPlayerCharge(player);
 }
+
 window.addEventListener('contextmenu', (event) => event.preventDefault());
 
 window.addEventListener('wheel', (event) => {
@@ -287,8 +290,9 @@ window.addEventListener('blur', () => {
 
 dom.canvas.addEventListener('pointerdown', (event) => {
   dom.canvas.focus();
+  const now = performance.now();
   const player = state.players.get(state.myId);
-  if (player && isPetrified(player, performance.now())) return;
+  if (player && (isPetrified(player, now) || player.deadUntil > now)) return;
 
   const slot = BUTTON_TO_SLOT[event.button];
   if (!slot) return;
@@ -313,13 +317,13 @@ dom.canvas.addEventListener('pointerdown', (event) => {
   } else if (spellId === 'elemental-ball') {
     if (isBusy) return;
     updateMouseWorldCoords(event.clientX, event.clientY);
-    state.chargeStartedAt = performance.now();
+    state.chargeStartedAt = now;
     setElementSelectionLocked(true);
     if (dom.canvas.setPointerCapture) dom.canvas.setPointerCapture(event.pointerId);
   } else if (spellId === 'elemental-charge') {
     if (isBusy) return;
     updateMouseWorldCoords(event.clientX, event.clientY);
-    state.chargeBeamStartedAt = performance.now();
+    state.chargeBeamStartedAt = now;
     setElementSelectionLocked(true);
     if (dom.canvas.setPointerCapture) dom.canvas.setPointerCapture(event.pointerId);
   } else if (spellId === 'elemental-beam' || spellId === 'elemental-drain' || spellId === 'elemental-reflection') {

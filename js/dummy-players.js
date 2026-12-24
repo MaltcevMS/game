@@ -114,7 +114,7 @@ export function updateDummies(now) {
 
   for (const player of state.players.values()) {
     if (!player.isDummy || !player.dummyConfig) continue;
-    if (isPetrified(player, now)) {
+    if (isPetrified(player, now) || player.deadUntil > now) {
       player.isBeaming = false;
       continue;
     }
