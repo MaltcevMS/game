@@ -16,8 +16,10 @@ function loadSavedBindings() {
 }
 
 function loadSavedArcCurve() {
-  const parsed = Number(localStorage.getItem('ea_arc_curve'));
-  return Number.isFinite(parsed) && parsed !== 0 ? normalizeArcCurve(parsed) : ARC_CURVE_DEFAULT;
+  const stored = localStorage.getItem('ea_arc_curve');
+  if (stored === null || stored === '') return ARC_CURVE_DEFAULT;
+  const parsed = Number(stored);
+  return Number.isFinite(parsed) ? normalizeArcCurve(parsed) : ARC_CURVE_DEFAULT;
 }
 
 export const state = {
