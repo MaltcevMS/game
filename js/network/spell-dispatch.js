@@ -22,7 +22,7 @@ export function castSpellOnHost(player, message) {
   switch (message.spellId) {
     case 'elemental-aoe': return spawnAoe(player, message.element, message.x, message.y);
     case 'elemental-storm': return spawnStorm(player, message.element, message.x, message.y);
-    case 'arc-elemental-ball': return spawnArcBall(player, message.element, message.x, message.y);
+    case 'arc-elemental-ball': return spawnArcBall(player, message.element, message.x, message.y, message.curve);
     case 'elemental-burst': return spawnBurst(player, message.element, message.angle);
     case 'bouncing-elemental-orb': return spawnBouncingOrb(player, message.element, message.angle);
     case 'returning-projectile': return spawnReturningProjectile(player, message.element, message.angle);
