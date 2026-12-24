@@ -1,14 +1,11 @@
 import { PLAYER_SIZE, ELEMENT_COLORS, DEFAULT_PLAYER_COLOR } from './config.js';
-import { state, isPetrified, currentChargeRatio } from './state.js';
+import { state, isPetrified } from './state.js';
 import { getActiveScene } from './scenes/scene-manager.js';
-import { drawChargeArea, drawProjectiles } from './spells/elemental-ball.js';
 import { drawBeams } from './spells/elemental-beam.js';
 import { drawAoes } from './spells/elemental-aoe.js';
 import { drawStorms } from './spells/elemental-storm.js';
 import { drawAuras } from './spells/elemental-aura.js';
 import { drawArcProjectiles, drawArcTrajectory } from './spells/elemental-projectile.js';
-import { drawBouncingOrbs } from './spells/bouncing-elemental-orb.js';
-import { drawReturningProjectiles } from './spells/returning-projectile.js';
 import { drawCones } from './spells/elemental-cone.js';
 import { drawWaves } from './spells/elemental-wave.js';
 import { drawChargeBeams } from './spells/elemental-charge.js';

@@ -2,19 +2,7 @@ import { PLAYER_SIZE, PLAYER_HIT_RADIUS, MOVE_SPEED, DEFAULT_PLAYER_COLOR } from
 import { state, isPetrified } from './state.js';
 import { getActiveScene, resolveSceneObstacleCollisions } from './scenes/scene-manager.js';
 
-export {
-  updateLocalChargeState,
-  updateElementCombinations,
-  spawnProjectile,
-  spawnVolley,
-  updateProjectiles
-} from './spells/elemental-ball.js';
-
-export {
-  updateLocalBeamState,
-  computeBeams,
-  updateBeams
-} from './spells/elemental-beam.js';
+export { updateLocalBeamState, computeBeams, updateBeams } from './spells/elemental-beam.js';
 
 export function createPlayer(id) {
   const scene = getActiveScene();
