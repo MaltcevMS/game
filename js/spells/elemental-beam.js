@@ -398,4 +398,3 @@ export function drawBeams(ctx, now) {
 
   ctx.restore();
 }
-
