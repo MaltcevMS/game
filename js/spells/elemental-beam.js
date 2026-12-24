@@ -145,9 +145,8 @@ function intersectSegments(ax, ay, bx, by, cx, cy, dx, dy) {
 function spawnSixWayArcBeams(seg, arc, scene, now, segments, junctions) {
   const baseAngle = Math.atan2(seg.dy, seg.dx);
   const startRadius = PROJECTILE_RADIUS + 4;
-  junctions.push({ x: arc.x, y: arc.y, elements: [...seg.elements, arc.element] });
+  junctions.push({ x: arc.x, y: arc.y, elements: Array.from(new Set([...seg.elements, arc.element])) });
 
-  // 6 directions evenly spaced around the circle, offset from the incoming beam axis
   for (let k = 0; k < 6; k++) {
     const angle = baseAngle + ((k + 0.5) * Math.PI * 2) / 6;
     const ndx = Math.cos(angle);
@@ -172,6 +171,10 @@ function spawnSixWayArcBeams(seg, arc, scene, now, segments, junctions) {
       merged: false
     });
   }
+}
+
+function hasDifferentElement(elsA, elsB) {
+  return elsA.some((el) => !elsB.includes(el)) || elsB.some((el) => !elsA.includes(el));
 }
 
 export function computeBeams(now = performance.now()) {
@@ -226,7 +229,7 @@ export function computeBeams(now = performance.now()) {
       for (let j = i + 1; j < segments.length; j++) {
         const a = segments[i];
         const b = segments[j];
-        if (a.merged || b.merged) continue;
+        if (a.merged || b.merged || !hasDifferentElement(a.elements, b.elements)) continue;
         const hit = intersectSegments(a.startX, a.startY, a.endX, a.endY, b.startX, b.startY, b.endX, b.endY);
         if (!hit) continue;
         const score = Math.min(hit.t, hit.u);
@@ -244,7 +247,7 @@ export function computeBeams(now = performance.now()) {
       a.endX = x; a.endY = y; a.hitBoss = false; a.hitTarget = null; a.hitPlayer = null; a.hitObstacle = false; a.merged = true;
       b.endX = x; b.endY = y; b.hitBoss = false; b.hitTarget = null; b.hitPlayer = null; b.hitObstacle = false; b.merged = true;
 
-      const combinedElements = [...a.elements, ...b.elements];
+      const combinedElements = Array.from(new Set([...a.elements, ...b.elements]));
       junctions.push({ x, y, elements: combinedElements });
 
       const sumX = a.dx + b.dx;
