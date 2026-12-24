@@ -2,6 +2,7 @@ import { PLAYER_COLORS, DEFAULT_PLAYER_COLOR } from './config.js';
 import { state } from './state.js';
 import { SCENES } from './scenes/scene-manager.js';
 import { SPELL_CATEGORIES, SPELLS, DEFAULT_BINDINGS, getSpellById } from './spells/spell-registry.js';
+import { insertDummyPlayer, clearDummyPlayers, hasDummyPlayers } from './dummy-players.js';
 
 export const dom = {
   canvas: document.getElementById('gameCanvas'),
@@ -41,7 +42,18 @@ export const dom = {
   bossesScenes: document.getElementById('bossesScenes'),
   roomsFolder: document.getElementById('roomsFolder'),
   roomsScenes: document.getElementById('roomsScenes'),
-  scenePanelBtn: document.getElementById('scenePanelBtn')
+  scenePanelBtn: document.getElementById('scenePanelBtn'),
+  dummyControls: document.getElementById('dummyControls'),
+  insertDummyBtn: document.getElementById('insertDummyBtn'),
+  clearDummiesBtn: document.getElementById('clearDummiesBtn'),
+  dummyModal: document.getElementById('dummyModal'),
+  dummyCloseBtn: document.getElementById('dummyCloseBtn'),
+  dummyElementSelect: document.getElementById('dummyElementSelect'),
+  dummySpellSelect: document.getElementById('dummySpellSelect'),
+  dummyIntervalSelect: document.getElementById('dummyIntervalSelect'),
+  dummyAimSelect: document.getElementById('dummyAimSelect'),
+  dummyConfirmBtn: document.getElementById('dummyConfirmBtn'),
+  dummyCancelBtn: document.getElementById('dummyCancelBtn')
 };
 
 let onSceneSelectCallback = null;
@@ -58,6 +70,12 @@ export function setNetworkUiLocked(locked) {
 
 export function setStatus(message) {
   if (dom.statusEl) dom.statusEl.textContent = message;
+}
+
+export function updateDummyControlsUi() {
+  const isClient = Boolean(state.hostConn);
+  if (dom.dummyControls) dom.dummyControls.hidden = isClient;
+  if (dom.clearDummiesBtn) dom.clearDummiesBtn.hidden = isClient || !hasDummyPlayers();
 }
 
 let draftBindings = { ...state.spellBindings };
@@ -114,7 +132,6 @@ export function renderBottomHud() {
   if (dom.hudHpText) dom.hudHpText.textContent = `${hp}/${maxHp}`;
   if (dom.hudHpBar) dom.hudHpBar.setAttribute('aria-valuenow', String(hp));
 }
-
 export function setLastUsedSlot(slot) {
   if (!slot || state.lastUsedSlot === slot) return;
   state.lastUsedSlot = slot;
@@ -132,6 +149,7 @@ export function cycleLastUsedSlotSpell(delta) {
   renderMouseSlots();
   renderBottomHud();
 }
+
 function renderGrimoireBody() {
   if (!dom.grimoireBody) return;
   const currentSpellId = activeSlot ? draftBindings[activeSlot] : null;
@@ -258,13 +276,13 @@ export function setActiveMenuTab(tabName) {
     closeGrimoire();
   }
 }
-
 export function fitArena() {
   const aspectRatio = dom.canvas.width / dom.canvas.height;
   const width = Math.min(dom.arenaStage.clientWidth, dom.arenaStage.clientHeight * aspectRatio);
   dom.canvas.style.width = `${width}px`;
   dom.canvas.style.height = `${width / aspectRatio}px`;
 }
+
 export function setSceneExplorerVisible(visible) {
   dom.featureExplorer.hidden = !visible;
   dom.scenePanelBtn.hidden = !visible;
@@ -301,6 +319,7 @@ export function renderSceneExplorer() {
     folderButton.hidden = filtered.length === 0;
     sceneList.hidden = filtered.length === 0 || folderButton.getAttribute('aria-expanded') !== 'true';
   }
+  updateDummyControlsUi();
 }
 
 export function setMenuOpen(open) {
@@ -366,17 +385,64 @@ function initPlayerProfileUi() {
   }
 }
 
-export function initUiEvents(onHostOrJoin) {
-  initPlayerProfileUi();
-  renderMouseSlots();
-  renderBottomHud();
-
-  for (const btn of document.querySelectorAll('.hud-cycle-btn')) {
-    btn.addEventListener('click', () => {
-      cycleLastUsedSlotSpell(Number(btn.dataset.cycleDir) || 1);
-    });
+function initDummyModalUi(onDummyChanged) {
+  if (dom.dummySpellSelect) {
+    const castableSpells = SPELLS.filter((s) => !['elemental-drain', 'elemental-reflection'].includes(s.id));
+    for (const spell of castableSpells) {
+      const opt = document.createElement('option');
+      opt.value = spell.id;
+      opt.textContent = `${spell.icon} ${spell.name}`;
+      if (spell.id === 'arc-elemental-ball') opt.selected = true;
+      dom.dummySpellSelect.appendChild(opt);
+    }
   }
 
+  const closeDummyModal = () => {
+    if (dom.dummyModal) dom.dummyModal.hidden = true;
+    dom.canvas.focus();
+  };
+
+  dom.insertDummyBtn?.addEventListener('click', () => {
+    if (state.hostConn || !dom.dummyModal) return;
+    dom.dummyModal.hidden = false;
+    dom.dummySpellSelect?.focus();
+  });
+
+  dom.dummyConfirmBtn?.addEventListener('click', () => {
+    insertDummyPlayer({
+      element: dom.dummyElementSelect?.value || 'water',
+      spellId: dom.dummySpellSelect?.value || 'arc-elemental-ball',
+      intervalMs: Number(dom.dummyIntervalSelect?.value) || 1500,
+      aimMode: dom.dummyAimSelect?.value || 'player'
+    });
+    updateDummyControlsUi();
+    closeDummyModal();
+    onDummyChanged?.();
+  });
+
+  dom.clearDummiesBtn?.addEventListener('click', () => {
+    clearDummyPlayers();
+    updateDummyControlsUi();
+    onDummyChanged?.();
+  });
+
+  dom.dummyCloseBtn?.addEventListener('click', closeDummyModal);
+  dom.dummyCancelBtn?.addEventListener('click', closeDummyModal);
+  dom.dummyModal?.addEventListener('click', (e) => {
+    if (e.target === dom.dummyModal) closeDummyModal();
+  });
+}
+
+export function initUiEvents(onHostOrJoin, onDummyChanged) {
+  initPlayerProfileUi();
+  initDummyModalUi(onDummyChanged);
+  renderMouseSlots();
+  renderBottomHud();
+  updateDummyControlsUi();
+
+  for (const btn of document.querySelectorAll('.hud-cycle-btn')) {
+    btn.addEventListener('click', () => cycleLastUsedSlotSpell(Number(btn.dataset.cycleDir) || 1));
+  }
   if (dom.grimoireCategorySelect) {
     for (const cat of SPELL_CATEGORIES) {
       const opt = document.createElement('option');
@@ -387,7 +453,6 @@ export function initUiEvents(onHostOrJoin) {
     dom.grimoireCategorySelect.addEventListener('change', renderGrimoireBody);
   }
   dom.grimoireSearchInput?.addEventListener('input', renderGrimoireBody);
-
   for (const slotBtn of document.querySelectorAll('.mouse-slot')) {
     const slot = slotBtn.dataset.slot;
     slotBtn.addEventListener('click', () => openGrimoireForSlot(slot));
@@ -395,21 +460,13 @@ export function initUiEvents(onHostOrJoin) {
     slotBtn.addEventListener('mouseleave', () => highlightMouseZone(activeSlot));
   }
   dom.grimoireCloseBtn?.addEventListener('click', closeGrimoire);
-  dom.spellGrimoire?.addEventListener('click', (e) => {
-    if (e.target === dom.spellGrimoire) closeGrimoire();
-  });
-  dom.grimoireExpandAllBtn?.addEventListener('click', () => {
-    collapsedCategories.clear();
-    renderGrimoireBody();
-  });
+  dom.spellGrimoire?.addEventListener('click', (e) => { if (e.target === dom.spellGrimoire) closeGrimoire(); });
+  dom.grimoireExpandAllBtn?.addEventListener('click', () => { collapsedCategories.clear(); renderGrimoireBody(); });
   dom.grimoireCollapseAllBtn?.addEventListener('click', () => {
     for (const cat of SPELL_CATEGORIES) collapsedCategories.add(cat.id);
     renderGrimoireBody();
   });
-  dom.resetBindingsBtn?.addEventListener('click', () => {
-    draftBindings = { ...DEFAULT_BINDINGS };
-    closeGrimoire();
-  });
+  dom.resetBindingsBtn?.addEventListener('click', () => { draftBindings = { ...DEFAULT_BINDINGS }; closeGrimoire(); });
 
   dom.tabConnectionBtn.addEventListener('click', () => setActiveMenuTab('connection'));
   dom.tabSettingsBtn.addEventListener('click', () => setActiveMenuTab('settings'));
@@ -419,11 +476,7 @@ export function initUiEvents(onHostOrJoin) {
     renderBottomHud();
     setMenuOpen(false);
   });
-  dom.settingsCancelBtn.addEventListener('click', () => {
-    draftBindings = { ...state.spellBindings };
-    setMenuOpen(false);
-  });
-
+  dom.settingsCancelBtn.addEventListener('click', () => { draftBindings = { ...state.spellBindings }; setMenuOpen(false); });
   dom.hostOrJoinBtn.addEventListener('click', onHostOrJoin);
   dom.menuBtn.addEventListener('click', () => setMenuOpen(!state.menuOpen));
   dom.closeMenuBtn.addEventListener('click', () => setMenuOpen(false));
@@ -431,38 +484,24 @@ export function initUiEvents(onHostOrJoin) {
 
   const savedCode = localStorage.getItem('ea_room_code');
   dom.joinInput.value = savedCode && savedCode.trim() ? savedCode.trim() : 'Arena1';
-  dom.joinInput.addEventListener('input', () => {
-    localStorage.setItem('ea_room_code', dom.joinInput.value.trim());
-  });
-
+  dom.joinInput.addEventListener('input', () => localStorage.setItem('ea_room_code', dom.joinInput.value.trim()));
   if (dom.turnUserInput && dom.turnPassInput) {
     dom.turnUserInput.value = localStorage.getItem('ea_turn_user') || '';
     dom.turnPassInput.value = localStorage.getItem('ea_turn_pass') || '';
-    dom.turnUserInput.addEventListener('input', () => {
-      localStorage.setItem('ea_turn_user', dom.turnUserInput.value.trim());
-    });
-    dom.turnPassInput.addEventListener('input', () => {
-      localStorage.setItem('ea_turn_pass', dom.turnPassInput.value.trim());
-    });
+    dom.turnUserInput.addEventListener('input', () => localStorage.setItem('ea_turn_user', dom.turnUserInput.value.trim()));
+    dom.turnPassInput.addEventListener('input', () => localStorage.setItem('ea_turn_pass', dom.turnPassInput.value.trim()));
   }
-
-  for (const [folderBtn, listEl] of [
-    [dom.bossesFolder, dom.bossesScenes],
-    [dom.roomsFolder, dom.roomsScenes]
-  ]) {
+  for (const [folderBtn, listEl] of [[dom.bossesFolder, dom.bossesScenes], [dom.roomsFolder, dom.roomsScenes]]) {
     folderBtn.addEventListener('click', () => {
       const expanded = folderBtn.getAttribute('aria-expanded') !== 'true';
       folderBtn.setAttribute('aria-expanded', String(expanded));
       listEl.hidden = !expanded;
     });
   }
-
   dom.scenePanelBtn.addEventListener('click', () => {
     setSceneExplorerCollapsed(!document.body.classList.contains('feature-explorer-collapsed'));
   });
-  dom.menuOverlay.addEventListener('click', (e) => {
-    if (e.target === dom.menuOverlay) setMenuOpen(false);
-  });
+  dom.menuOverlay.addEventListener('click', (e) => { if (e.target === dom.menuOverlay) setMenuOpen(false); });
   dom.joinInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !dom.hostOrJoinBtn.disabled) onHostOrJoin();
   });

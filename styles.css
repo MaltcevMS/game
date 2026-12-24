@@ -859,3 +859,40 @@ canvas {
   .connector-v, .connector-h, .mouse-graphic { display: none; }
   .mouse-slot { width: 100%; }
 }
+.explorer-dummy-box {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #2e3444;
+}
+.explorer-dummy-box[hidden] { display: none; }
+.explorer-dummy-btn { width: 100%; }
+
+.dummy-dialog { width: min(420px, 100%); }
+.dummy-form {
+  display: grid;
+  gap: 14px;
+  padding: 18px 20px;
+}
+.dummy-field {
+  display: grid;
+  gap: 6px;
+}
+.dummy-field label {
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+.dummy-field .grimoire-select {
+  width: 100%;
+  font-size: 13px;
+}
+.dummy-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 12px 20px 16px;
+  border-top: 1px solid #263147;
+}
