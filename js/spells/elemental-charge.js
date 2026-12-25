@@ -1,4 +1,7 @@
-import { ELEMENT_COLORS, PLAYER_SIZE, PLAYER_HIT_RADIUS, PROJECTILE_RADIUS, BEAM_RADIUS } from '../config.js';
+import {
+  ELEMENT_COLORS, PLAYER_SIZE, PLAYER_HIT_RADIUS,
+  PROJECTILE_RADIUS, BEAM_RADIUS, ARC_SPEED
+} from '../config.js';
 import { state, isPetrified } from '../state.js';
 import { getActiveScene } from '../scenes/scene-manager.js';
 import { computeBeams } from './elemental-beam.js';
@@ -10,8 +13,9 @@ const CHARGE_MIN_RADIUS = PLAYER_SIZE * 0.75;
 const CHARGE_MAX_RADIUS = 118;
 const CHARGE_GROW_SEC = 2.0;
 const BASE_CHARGE_RATE = 50; // 50%/s -> 100% in 2s
-const WAVE_MAX_RADIUS = 275;
-const WAVE_DURATION_MS = 650;
+const WAVE_MIN_RADIUS = 95;
+const WAVE_FULL_RADIUS = 270;
+const WAVE_EXTRA_EL_RADIUS = 55;
 
 let nextWaveId = 1;
 
@@ -22,6 +26,13 @@ function pointToSegmentDist(px, py, ax, ay, bx, by) {
   if (lenSq < 1e-6) return Math.hypot(px - ax, py - ay);
   const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+export function getChargeSpeedMultiplier(player) {
+  const charge = player?.activeCharge;
+  if (!charge) return 1;
+  const count = Math.max(1, Object.values(charge.charges).filter((pct) => pct > 0).length);
+  return 0.7 ** count;
 }
 
 export function startElementalCharge(player, element, now = performance.now()) {
@@ -35,7 +46,7 @@ export function startElementalCharge(player, element, now = performance.now()) {
     elapsed: 0,
     radius: CHARGE_MIN_RADIUS,
     speedMult: 1,
-    charges: { [element]: 5 }
+    charges: { [element]: 0 }
   };
   return true;
 }
@@ -44,7 +55,6 @@ function absorbNearbySpells(player, charge, deltaSeconds, now) {
   const primary = charge.primaryElement;
   const r = charge.radius;
 
-  // 1. Absorb projectiles entering the charging circle
   for (const [id, arc] of state.arcProjectiles) {
     if (Math.hypot(arc.x - player.x, arc.y - player.y) <= r + PROJECTILE_RADIUS) {
       if (arc.element === primary) {
@@ -57,7 +67,6 @@ function absorbNearbySpells(player, charge, deltaSeconds, now) {
     }
   }
 
-  // 2. Absorb 20%/s from overlapping AOEs
   for (const aoe of state.aoes.values()) {
     if (Math.hypot(aoe.x - player.x, aoe.y - player.y) <= r + aoe.radius) {
       if (aoe.element === primary) {
@@ -68,7 +77,6 @@ function absorbNearbySpells(player, charge, deltaSeconds, now) {
     }
   }
 
-  // 3. Absorb 20%/s from overlapping Elemental Walls
   for (const wall of state.walls.values()) {
     if (Math.hypot(wall.x - player.x, wall.y - player.y) <= r + wall.radius + 8) {
       if (wall.element === primary) {
@@ -79,7 +87,6 @@ function absorbNearbySpells(player, charge, deltaSeconds, now) {
     }
   }
 
-  // 4. Absorb 20%/s from touching Beams (cast by other players/dummies)
   const { segments } = computeBeams(now);
   const beamHitsByEl = new Set();
   for (const seg of segments) {
@@ -106,14 +113,28 @@ export function releaseElementalCharge(player, now = performance.now()) {
 
   if (isPetrified(player, now) || player.deadUntil > now) return false;
 
+  const primary = charge.primaryElement;
+  const primaryPct = Math.max(0, Math.min(100, charge.charges[primary] || 0));
   const entries = Object.entries(charge.charges)
-    .filter(([, pct]) => pct > 0)
-    .sort((a, b) => (a[0] === charge.primaryElement ? -1 : b[0] === charge.primaryElement ? 1 : b[1] - a[1]));
+    .filter(([el, pct]) => el === primary || pct > 0)
+    .sort((a, b) => (a[0] === primary ? -1 : b[0] === primary ? 1 : b[1] - a[1]));
 
-  if (!entries.length) return false;
+  const primaryRatio = primaryPct / 100;
+  let extraChargeSum = 0;
+  for (const [el, pct] of entries) {
+    if (el !== primary) extraChargeSum += Math.max(0, Math.min(100, pct)) / 100;
+  }
 
-  const sizeScale = Math.max(0.65, charge.radius / CHARGE_MAX_RADIUS);
-  const maxRadius = WAVE_MAX_RADIUS * sizeScale;
+  // 0% primary = 0.5x ARC_SPEED; 100% primary = 1.0x ARC_SPEED; each extra element adds +0.5x * (pct/100)
+  const waveSpeed = ARC_SPEED * (0.5 + 0.5 * primaryRatio + 0.5 * extraChargeSum);
+  const startRadius = PLAYER_SIZE * 0.6;
+  const maxRadius = WAVE_MIN_RADIUS
+    + (WAVE_FULL_RADIUS - WAVE_MIN_RADIUS) * primaryRatio
+    + WAVE_EXTRA_EL_RADIUS * extraChargeSum;
+  const duration = Math.max(220, ((maxRadius - startRadius) / Math.max(60, waveSpeed)) * 1000);
+
+  const hasFullElement = entries.some(([, pct]) => pct >= 98);
+  const damage = hasFullElement ? (entries.length > 1 ? 3 : 2) : (primaryRatio < 0.2 ? 0.5 : 1);
 
   entries.forEach(([element, pct], idx) => {
     const id = `cwave:${player.id}:${nextWaveId++}`;
@@ -124,16 +145,18 @@ export function releaseElementalCharge(player, now = performance.now()) {
       pct,
       x: player.x,
       y: player.y,
-      startTime: now + idx * 95,
-      duration: WAVE_DURATION_MS,
+      startTime: now + idx * 85,
+      duration,
+      startRadius,
       maxRadius,
-      damage: pct >= 85 ? 2 : 1,
+      damage,
       hitIds: new Set()
     });
   });
 
   return true;
 }
+
 function applyChargeWaveHits(wave, currentRadius, now) {
   if (state.hostConn) return;
   const scene = getActiveScene();
@@ -206,14 +229,12 @@ export function updateElementalCharge(deltaSeconds, now) {
       state.chargeWaves.delete(id);
       continue;
     }
-    const eased = 1 - (1 - progress) ** 2;
-    const currentRadius = PLAYER_SIZE * 0.6 + (wave.maxRadius - PLAYER_SIZE * 0.6) * eased;
+    const currentRadius = wave.startRadius + (wave.maxRadius - wave.startRadius) * progress;
     applyChargeWaveHits(wave, currentRadius, now);
   }
 }
 
 export function drawElementalCharge(ctx, now) {
-  // 1. Draw active charging circles with proportional pie wedges
   for (const player of state.players.values()) {
     const charge = player.activeCharge;
     if (!charge) continue;
@@ -223,11 +244,10 @@ export function drawElementalCharge(ctx, now) {
     const primaryColor = ELEMENT_COLORS[charge.primaryElement] || '#ef4444';
 
     const entries = Object.entries(charge.charges)
-      .filter(([, pct]) => pct > 0)
+      .filter(([el, pct]) => el === charge.primaryElement || pct > 0)
       .sort((a, b) => (a[0] === charge.primaryElement ? -1 : b[0] === charge.primaryElement ? 1 : b[1] - a[1]));
 
     ctx.save();
-    // Base tinted fill + outer ring in primary element
     ctx.globalAlpha = 0.22;
     ctx.fillStyle = primaryColor;
     ctx.beginPath();
@@ -285,12 +305,10 @@ export function drawElementalCharge(ctx, now) {
     ctx.restore();
   }
 
-  // 2. Draw expanding release waves
   for (const wave of state.chargeWaves.values()) {
     if (now < wave.startTime) continue;
     const progress = Math.max(0, Math.min(1, (now - wave.startTime) / wave.duration));
-    const eased = 1 - (1 - progress) ** 2;
-    const r = PLAYER_SIZE * 0.6 + (wave.maxRadius - PLAYER_SIZE * 0.6) * eased;
+    const r = wave.startRadius + (wave.maxRadius - wave.startRadius) * progress;
     const fade = 1 - progress;
     const color = ELEMENT_COLORS[wave.element] || '#f8fafc';
 
@@ -310,3 +328,4 @@ export function drawElementalCharge(ctx, now) {
     ctx.restore();
   }
 }
+

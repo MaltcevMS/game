@@ -2,6 +2,7 @@ import { PLAYER_SIZE, PLAYER_HIT_RADIUS, MOVE_SPEED, DEFAULT_PLAYER_COLOR } from
 import { state, isPetrified } from './state.js';
 import { getActiveScene, resolveSceneObstacleCollisions } from './scenes/scene-manager.js';
 import { getActiveBuffElement } from './spells/self-buffs.js';
+import { getChargeSpeedMultiplier } from './spells/elemental-charge.js';
 
 export { updateLocalBeamState, computeBeams, updateBeams } from './spells/elemental-beam.js';
 
@@ -57,7 +58,8 @@ export function updatePlayer(deltaSeconds, now) {
   const length = Math.hypot(horizontal, vertical) || 1;
   const sceneMult = typeof scene.getSpeedMultiplier === 'function' ? scene.getSpeedMultiplier(player) : 1;
   const buffMult = getActiveBuffElement(player, now) === 'water' ? 1.35 : 1;
-  const speed = MOVE_SPEED * sceneMult * buffMult;
+  const chargeMult = getChargeSpeedMultiplier(player);
+  const speed = MOVE_SPEED * sceneMult * buffMult * chargeMult;
 
   player.x = Math.max(PLAYER_SIZE / 2, Math.min(scene.width - PLAYER_SIZE / 2, player.x + (horizontal / length) * speed * deltaSeconds));
   player.y = Math.max(PLAYER_SIZE / 2, Math.min(scene.height - PLAYER_SIZE / 2, player.y + (vertical / length) * speed * deltaSeconds));
@@ -75,3 +77,4 @@ export function updateFloatingDamage(now) {
     if (now - hit.startTime >= hit.duration) state.floatingDamage.delete(id);
   }
 }
+
