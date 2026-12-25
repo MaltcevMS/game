@@ -12,37 +12,30 @@ export const DRUID_BASE_SKILLS = [
     element: 'Earth',
     cooldown: '10.0s',
     description: 'Narrow line telegraph that strikes after 1.0s, dealing 2 damage and stunning hit players for 1.2s before vanishing.'
-  },
-  {
-    id: 'rejuvenation-seed',
-    name: 'Rejuvenation Seed (Tree Unlock)',
-    element: 'Nature',
-    cooldown: '12.0s',
-    description: 'Plants a living seed onto the Druid that blooms after 2.0s, healing the boss for 10 HP.'
   }
 ];
 
 export const DRUID_TREE_NODES = [
   // Top Branch
-  { id: 'root_delay', tier: 1, x: 70, y: 55, r: 24, parents: [], title: 'Quickened Roots', desc: 'Decrease Damaging Roots delay by 0.1s (0.7s -> 0.6s).' },
-  { id: 'root_count_1', tier: 2, x: 245, y: 55, r: 26, parents: ['root_delay'], title: 'Twin Root Volley', desc: 'Increase Damaging Roots count by +1.' },
-  { id: 'ult_prison', tier: 3, isUltimate: true, x: 455, y: 26, r: 22, parents: ['root_count_1'], title: 'ULT: Earthen Arena Prison', desc: 'Pulls players in & creates a stone ring (20 hits to break, 1 smaller weak wall takes 5 hits). After 5s, deals 50 deadly damage inside.' },
-  { id: 'ult_shockwave', tier: 3, isUltimate: true, x: 465, y: 86, r: 22, parents: ['root_count_1'], title: 'ULT: Tectonic Repulse', desc: 'Charges for 1.5s, pushes everyone in a large radius with heavy knockback and a 2.0s stun (20s CD).' },
+  { id: 'root_delay', tier: 1, x: 68, y: 55, r: 27, shortLabel: '-0.1s\nDelay', parents: [], title: 'Quickened Roots', desc: 'Decrease Damaging Roots delay by 0.1s (0.7s → 0.6s).' },
+  { id: 'root_count_1', tier: 2, x: 245, y: 55, r: 28, shortLabel: '+1\nRoot', parents: ['root_delay'], title: 'Twin Root Volley', desc: 'Increase Damaging Roots count by +1.' },
+  { id: 'ult_prison', tier: 3, isUltimate: true, x: 455, y: 32, r: 27, shortLabel: 'ULT\nPrison', parents: ['root_count_1'], title: 'ULT: Earthen Arena Prison', desc: 'Pulls players in & creates a stone ring (20 hits to break, 1 smaller weak wall takes 5 hits). After 5s, deals 50 deadly damage inside.' },
+  { id: 'ult_shockwave', tier: 3, isUltimate: true, x: 470, y: 92, r: 27, shortLabel: 'ULT\nPush', parents: ['root_count_1'], title: 'ULT: Tectonic Repulse', desc: 'Charges for 1.5s, pushes everyone in a large radius with heavy knockback and a 2.0s stun (20s CD).' },
 
   // Middle Branch
-  { id: 'root_cd_1', tier: 1, x: 70, y: 170, r: 25, parents: [], title: 'Overgrowth Tempo I', desc: 'Decrease Damaging Roots cooldown by 0.5s (2.0s -> 1.5s).' },
-  { id: 'root_cd_2', tier: 2, x: 245, y: 138, r: 23, parents: ['root_cd_1'], title: 'Overgrowth Tempo II', desc: 'Decrease Damaging Roots cooldown by an additional 1.0s (-> 0.5s).' },
-  { id: 'ult_bullet_hell', tier: 3, isUltimate: true, x: 455, y: 138, r: 21, parents: ['root_cd_2'], title: 'ULT: Elemental Overload (<30% HP)', desc: 'Below 30% HP (150 HP), fires 6 elemental projectiles of random elements per second all around.' },
-  { id: 'elem_bark', tier: 2, x: 215, y: 205, r: 22, parents: ['root_cd_1'], title: 'Elemental Bark', desc: 'Boss becomes immune to Water and Earth damage, but takes 2x damage from Fire.' },
-  { id: 'ai_weakest', tier: 2, x: 345, y: 205, r: 23, parents: ['elem_bark'], title: 'Predator Instinct', desc: 'Boss prioritizes targeting the weakest (lowest-HP) player instead of the closest player.' },
-  { id: 'ult_cage', tier: 3, isUltimate: true, x: 495, y: 205, r: 21, parents: ['ai_weakest'], title: 'ULT: Strangling Bramble Cage', desc: 'Locks one player in a cage blocking movement, spells, and rotation for 4s. Allies must hit it 7 times or captive takes 50 deadly damage (20s CD).' },
+  { id: 'root_cd_1', tier: 1, x: 68, y: 175, r: 27, shortLabel: '-0.5s\nCD', parents: [], title: 'Overgrowth Tempo I', desc: 'Decrease Damaging Roots cooldown by 0.5s (2.0s → 1.5s).' },
+  { id: 'root_cd_2', tier: 2, x: 245, y: 138, r: 26, shortLabel: '-1.0s\nCD', parents: ['root_cd_1'], title: 'Overgrowth Tempo II', desc: 'Decrease Damaging Roots cooldown by an additional 1.0s (→ 0.5s).' },
+  { id: 'ult_bullet_hell', tier: 3, isUltimate: true, x: 465, y: 148, r: 26, shortLabel: 'ULT\n<30%', parents: ['root_cd_2'], title: 'ULT: Elemental Overload (<30% HP)', desc: 'Below 30% HP (150 HP), fires 6 elemental projectiles of random elements per second all around.' },
+  { id: 'elem_bark', tier: 2, x: 210, y: 212, r: 26, shortLabel: '2x Fire\nImmune', parents: ['root_cd_1'], title: 'Elemental Bark', desc: 'Boss becomes immune to Water and Earth damage, but takes 2x damage from Fire.' },
+  { id: 'ai_weakest', tier: 2, x: 345, y: 212, r: 26, shortLabel: 'Focus\nWeak', parents: ['elem_bark'], title: 'Predator Instinct', desc: 'Boss prioritizes targeting the weakest (lowest-HP) player instead of the closest player.' },
+  { id: 'ult_cage', tier: 3, isUltimate: true, x: 495, y: 212, r: 26, shortLabel: 'ULT\nCage', parents: ['ai_weakest'], title: 'ULT: Strangling Bramble Cage', desc: 'Locks one player in a cage blocking movement, spells, and rotation for 4s. Allies must hit it 7 times or captive takes 50 deadly damage (20s CD).' },
 
   // Bottom Branch
-  { id: 'aim_root', tier: 1, x: 70, y: 285, r: 25, parents: [], title: 'Predictive Roots', desc: 'Damaging Roots lead moving targets using their velocity and spell delay.' },
-  { id: 'aim_line', tier: 2, x: 325, y: 285, r: 30, parents: ['aim_root'], title: 'Predictive Thorn Line', desc: 'Thorn Line predicts where a moving target will be after the 1.0s cast delay.' },
-  { id: 'skill_seed', tier: 3, x: 555, y: 245, r: 20, parents: ['aim_line'], title: 'Spell: Rejuvenation Seed', desc: 'Unlocks a 3rd spell: plants a seed onto the Druid to heal 10 HP after 2.0s (12s CD).' },
-  { id: 'ai_evade', tier: 3, x: 595, y: 288, r: 20, parents: ['aim_line'], title: 'Nature’s Reflexes', desc: 'Boss avoids spells by moving sideways, backward, or forward.' },
-  { id: 'root_count_2', tier: 3, x: 615, y: 330, r: 20, parents: ['aim_line'], title: 'Triple Root Surge', desc: 'Increase Damaging Roots count by an additional +2.' }
+  { id: 'aim_root', tier: 1, x: 68, y: 295, r: 27, shortLabel: 'Lead\nRoots', parents: [], title: 'Predictive Roots', desc: 'Damaging Roots lead moving targets using their velocity and spell delay.' },
+  { id: 'aim_line', tier: 2, x: 325, y: 295, r: 30, shortLabel: 'Lead\nLine', parents: ['aim_root'], title: 'Predictive Thorn Line', desc: 'Thorn Line predicts where a moving target will be after the 1.0s cast delay.' },
+  { id: 'skill_seed', tier: 3, x: 560, y: 262, r: 25, shortLabel: 'Heal\nSeed', parents: ['aim_line'], title: 'Spell: Rejuvenation Seed', desc: 'Unlocks a 3rd spell: plants a seed onto the Druid to heal 10 HP after 2.0s (12s CD).' },
+  { id: 'ai_evade', tier: 3, x: 605, y: 312, r: 25, shortLabel: 'Dodge\nAI', parents: ['aim_line'], title: 'Nature’s Reflexes', desc: 'Boss avoids spells by moving sideways, backward, or forward.' },
+  { id: 'root_count_2', tier: 3, x: 525, y: 332, r: 25, shortLabel: '+2\nRoots', parents: ['aim_line'], title: 'Triple Root Surge', desc: 'Increase Damaging Roots count by an additional +2.' }
 ];
 
 export const DRUID_NODE_MAP = new Map(DRUID_TREE_NODES.map((n) => [n.id, n]));

@@ -4,8 +4,7 @@ import { SCENES, getActiveScene } from './scenes/scene-manager.js';
 import { SPELLS, DEFAULT_BINDINGS, getSpellById } from './spells/spell-registry.js';
 import { insertDummyPlayer, clearDummyPlayers, hasDummyPlayers } from './dummy-players.js';
 import {
-  DRUID_BASE_SKILLS, DRUID_TREE_NODES, DRUID_NODE_MAP,
-  getNodeAncestors, getNodeDescendants
+  DRUID_TREE_NODES, DRUID_NODE_MAP, getNodeAncestors, getNodeDescendants
 } from './bosses/druid-tree.js';
 import { druidBoss } from './scenes/druid-scene.js';
 import { applyDruidTreeSelection } from './bosses/druid.js';
@@ -79,9 +78,12 @@ let elementSelectionLocked = false;
 let draftBindings = { ...state.spellBindings };
 let activeSlot = null;
 let connectionMode = localStorage.getItem('ea_conn_mode') === 'turn' ? 'turn' : 'p2p';
-let draftDruidNodes = new Set(JSON.parse(localStorage.getItem('ea_druid_nodes') || '[]'));
+let draftDruidNodes = new Set();
+try {
+  const saved = JSON.parse(localStorage.getItem('ea_druid_nodes') || '[]');
+  if (Array.isArray(saved)) draftDruidNodes = new Set(saved);
+} catch {}
 applyDruidTreeSelection(druidBoss, Array.from(draftDruidNodes));
-
 function applySpellIcon(el, spell) {
   if (!el || !spell) return;
   if (spell.iconHtml) el.innerHTML = spell.iconHtml;
@@ -110,6 +112,7 @@ export function setNetworkUiLocked(locked) {
   if (dom.turnPassInput) dom.turnPassInput.disabled = locked;
   if (dom.hostJoinBtn) dom.hostJoinBtn.disabled = locked;
 }
+
 export function setSceneExplorerVisible(visible) {
   if (dom.featureExplorer) {
     dom.featureExplorer.hidden = !visible;
@@ -177,7 +180,6 @@ export function cycleLastUsedSlotSpell(dir = 1) {
   renderMouseSlots();
   renderBottomHud();
 }
-
 export function renderBottomHud() {
   const color = ELEMENT_COLORS[state.selectedElement] || '#ef4444';
   for (const wrap of document.querySelectorAll('.hud-slot-wrap')) {
@@ -222,6 +224,7 @@ export function renderSceneExplorer() {
     else dom.bossesScenes.appendChild(btn);
   }
 }
+
 function renderColorSwatches() {
   if (!dom.playerColorPicker) return;
   dom.playerColorPicker.replaceChildren();
@@ -270,7 +273,6 @@ function closeGrimoire() {
   activeSlot = null;
   if (dom.spellGrimoire) dom.spellGrimoire.hidden = true;
 }
-
 function renderGrimoireBody() {
   if (!dom.grimoireBody) return;
   if (dom.grimoireCategorySelect) dom.grimoireCategorySelect.hidden = true;
@@ -347,19 +349,47 @@ function selectMenuTab(tabName) {
     if (t.panel) t.panel.hidden = !active;
   }
 }
+
 let hoveredDruidNodeId = null;
 
 function renderDruidSkills() {
   if (!dom.druidSkillList) return;
   dom.druidSkillList.replaceChildren();
-  for (const skill of DRUID_BASE_SKILLS) {
+  const sel = draftDruidNodes;
+  const rootDelay = (0.7 - (sel.has('root_delay') ? 0.1 : 0)).toFixed(1);
+  const rootCd = Math.max(0.3, 2.0 - (sel.has('root_cd_1') ? 0.5 : 0) - (sel.has('root_cd_2') ? 1.0 : 0)).toFixed(1);
+  const rootCount = 1 + (sel.has('root_count_1') ? 1 : 0) + (sel.has('root_count_2') ? 2 : 0);
+  const targetText = sel.has('ai_weakest') ? 'weakest player' : 'closest player';
+
+  const items = [
+    {
+      name: `Damaging Roots${rootCount > 1 ? ` (x${rootCount})` : ''}`,
+      badge: `Earth • CD ${rootCd}s`,
+      upgraded: sel.has('root_delay') || sel.has('root_cd_1') || sel.has('root_count_1') || sel.has('root_count_2') || sel.has('aim_root') || sel.has('ai_weakest'),
+      desc: `Spawns ${rootCount} Earth AoE${rootCount > 1 ? 's' : ''} (${sel.has('aim_root') ? 'leads moving' : 'at'} ${targetText}). Delay ${rootDelay}s, then pulses every 0.5s for 1.5s (1 dmg/pulse).`
+    },
+    {
+      name: 'Thorn Line',
+      badge: 'Earth • CD 10.0s',
+      upgraded: sel.has('aim_line') || sel.has('ai_weakest'),
+      desc: `Narrow line (${sel.has('aim_line') ? 'predicts' : 'aims at'} ${targetText}) that strikes in 1.0s for 2 dmg and 1.2s stun.`
+    }
+  ];
+  if (sel.has('skill_seed')) items.push({ name: 'Rejuvenation Seed', badge: 'Nature • CD 12.0s', upgraded: true, desc: 'Plants a seed on the Druid that heals 10 HP after 2.0s.' });
+  if (sel.has('elem_bark')) items.push({ name: 'Elemental Bark', badge: 'Passive', upgraded: true, desc: 'Immune to Water & Earth damage; takes 2x Fire damage.' });
+  if (sel.has('ai_evade')) items.push({ name: 'Nature’s Reflexes', badge: 'Passive', upgraded: true, desc: 'Boss sidesteps, advances, or retreats to dodge spells.' });
+  for (const id of ['ult_prison', 'ult_shockwave', 'ult_bullet_hell', 'ult_cage']) {
+    const node = sel.has(id) ? DRUID_NODE_MAP.get(id) : null;
+    if (node) items.push({ name: node.title, badge: 'ULTIMATE', upgraded: true, desc: node.desc });
+  }
+  for (const item of items) {
     const card = document.createElement('div');
     card.className = 'druid-skill-item';
-    card.innerHTML = `<div class="druid-skill-top"><strong>${skill.name}</strong><span class="spell-tag">${skill.element} • CD ${skill.cooldown}</span></div><p>${skill.description}</p>`;
+    if (item.upgraded) card.style.borderColor = '#4ade80';
+    card.innerHTML = `<div class="druid-skill-top"><strong>${item.name}</strong><span class="spell-tag">${item.badge}</span></div><p>${item.desc}</p>`;
     dom.druidSkillList.appendChild(card);
   }
 }
-
 function drawDruidTreeCanvas(canvas) {
   const c = canvas.getContext('2d');
   c.clearRect(0, 0, canvas.width, canvas.height);
@@ -393,12 +423,16 @@ function drawDruidTreeCanvas(canvas) {
     c.lineWidth = selected || hovered ? 4 : 3;
     c.stroke();
 
-    if (selected) {
-      c.fillStyle = '#fef08a';
-      c.font = '800 14px system-ui, sans-serif';
-      c.textAlign = 'center';
-      c.textBaseline = 'middle';
-      c.fillText('✓', node.x, node.y + 1);
+    const lines = (node.shortLabel || '').split('\n');
+    c.fillStyle = selected ? '#fef08a' : '#f8fafc';
+    c.font = '700 10px system-ui, sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    if (lines.length === 2) {
+      c.fillText(lines[0], node.x, node.y - 6);
+      c.fillText(lines[1], node.x, node.y + 6);
+    } else {
+      c.fillText(lines[0] || '', node.x, node.y);
     }
   }
 }
@@ -442,12 +476,14 @@ function renderDruidTree() {
       }
       if (dom.druidNodeInspector) dom.druidNodeInspector.innerHTML = `<strong>${hit.title}:</strong> ${hit.desc}`;
       if (dom.druidTreeCount) dom.druidTreeCount.textContent = `${draftDruidNodes.size} SELECTED`;
+      renderDruidSkills();
       drawDruidTreeCanvas(canvas);
     });
 
     dom.druidTreeWrap.replaceChildren(canvas);
   }
   if (dom.druidTreeCount) dom.druidTreeCount.textContent = `${draftDruidNodes.size} SELECTED`;
+  renderDruidSkills();
   drawDruidTreeCanvas(canvas);
 }
 
