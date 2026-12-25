@@ -155,6 +155,7 @@ function createArcEntity(ownerId, element, startX, startY, targetX, targetY, cur
     boosted: isCopy,
     isCopy,
     attachOffset,
+    reflectedBy: null,
     squadElements: [element],
     pairedWith: new Set(),
     trail: [{ x: startX, y: startY }]
@@ -221,10 +222,11 @@ function checkProjectileCollisionAt(arc, checkX, checkY, hitRadius, now) {
   if (state.hostConn) return false;
 
   if (state.activeSceneId === 'pvp-arena') {
+    const effectiveAttackerId = arc.reflectedBy || arc.ownerId;
     for (const p of state.players.values()) {
-      if (p.id !== arc.ownerId && !(p.deadUntil > now)
+      if (p.id !== effectiveAttackerId && !(p.deadUntil > now)
         && Math.hypot(checkX - p.x, checkY - p.y) <= PLAYER_HIT_RADIUS + hitRadius) {
-        damagePvpPlayer(p, arc.ownerId, arc.element, checkX, checkY, now, 1);
+        damagePvpPlayer(p, effectiveAttackerId, arc.element, checkX, checkY, now, 1);
         return true;
       }
     }

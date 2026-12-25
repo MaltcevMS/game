@@ -7,8 +7,10 @@ import { state, isPetrified } from '../state.js';
 import { getActiveScene } from '../scenes/scene-manager.js';
 import { damagePvpPlayer, hitPvpPropAt } from '../scenes/pvp-arena.js';
 import { destroyIceWallAt } from './zones-and-terrain.js';
+import { findShieldRayHit } from './elemental-shield.js';
 
 const BEAM_TRIPLE_SPREAD = 0.22;
+const MAX_SHIELD_BOUNCES = 4;
 
 export function updateLocalBeamState(now) {
   const player = state.players.get(state.myId);
@@ -43,19 +45,26 @@ function rayBoundsDistance(ox, oy, dx, dy, width, height) {
   return Math.max(0, minT);
 }
 
-function traceBeamRay(ox, oy, dx, dy, scene, ownerId, now, sourceElements = [], allowArcSplit = true) {
+function traceBeamRay(ox, oy, dx, dy, scene, ownerId, now, sourceElements = [], allowArcSplit = true, ignoreShieldOwnerId = null) {
   let bestDist = rayBoundsDistance(ox, oy, dx, dy, scene.width, scene.height);
   let hitBoss = false;
   let hitTarget = null;
   let hitPlayer = null;
   let hitObstacle = false;
   let hitArc = null;
+  let hitShield = null;
+
+  const shieldHit = findShieldRayHit(ox, oy, dx, dy, ownerId, now, bestDist, ignoreShieldOwnerId);
+  if (shieldHit && shieldHit.distance < bestDist) {
+    bestDist = shieldHit.distance;
+    hitShield = shieldHit.friendly ? shieldHit : null;
+  }
 
   for (const obs of scene.obstacles) {
     const dist = rayCircleDistance(ox, oy, dx, dy, obs.x, obs.y, obs.radius + BEAM_RADIUS);
     if (dist !== null && dist < bestDist) {
       bestDist = dist;
-      hitBoss = false; hitTarget = null; hitPlayer = null; hitObstacle = true; hitArc = null;
+      hitBoss = false; hitTarget = null; hitPlayer = null; hitObstacle = true; hitArc = null; hitShield = null;
     }
   }
 
@@ -63,7 +72,7 @@ function traceBeamRay(ox, oy, dx, dy, scene, ownerId, now, sourceElements = [], 
     const dist = rayCircleDistance(ox, oy, dx, dy, target.x, target.y, target.radius + BEAM_RADIUS);
     if (dist !== null && dist < bestDist) {
       bestDist = dist;
-      hitBoss = false; hitTarget = target; hitPlayer = null; hitObstacle = false; hitArc = null;
+      hitBoss = false; hitTarget = target; hitPlayer = null; hitObstacle = false; hitArc = null; hitShield = null;
     }
   }
 
@@ -71,7 +80,7 @@ function traceBeamRay(ox, oy, dx, dy, scene, ownerId, now, sourceElements = [], 
     const dist = rayCircleDistance(ox, oy, dx, dy, scene.boss.x, scene.boss.y, scene.boss.radius + BEAM_RADIUS);
     if (dist !== null && dist < bestDist) {
       bestDist = dist;
-      hitBoss = true; hitTarget = null; hitPlayer = null; hitObstacle = false; hitArc = null;
+      hitBoss = true; hitTarget = null; hitPlayer = null; hitObstacle = false; hitArc = null; hitShield = null;
     }
   }
 
@@ -81,7 +90,7 @@ function traceBeamRay(ox, oy, dx, dy, scene, ownerId, now, sourceElements = [], 
       const dist = rayCircleDistance(ox, oy, dx, dy, p.x, p.y, PLAYER_HIT_RADIUS + BEAM_RADIUS);
       if (dist !== null && dist < bestDist) {
         bestDist = dist;
-        hitBoss = false; hitTarget = null; hitPlayer = p; hitObstacle = false; hitArc = null;
+        hitBoss = false; hitTarget = null; hitPlayer = p; hitObstacle = false; hitArc = null; hitShield = null;
       }
     }
   }
@@ -93,7 +102,7 @@ function traceBeamRay(ox, oy, dx, dy, scene, ownerId, now, sourceElements = [], 
       const dist = rayCircleDistance(ox, oy, dx, dy, arc.x, arc.y, PROJECTILE_RADIUS + BEAM_RADIUS + 4);
       if (dist !== null && dist < bestDist) {
         bestDist = dist;
-        hitBoss = false; hitTarget = null; hitPlayer = null; hitObstacle = false; hitArc = arc;
+        hitBoss = false; hitTarget = null; hitPlayer = null; hitObstacle = false; hitArc = arc; hitShield = null;
       }
     }
   }
@@ -102,10 +111,9 @@ function traceBeamRay(ox, oy, dx, dy, scene, ownerId, now, sourceElements = [], 
     endX: ox + dx * bestDist,
     endY: oy + dy * bestDist,
     distance: bestDist,
-    hitBoss, hitTarget, hitPlayer, hitObstacle, hitArc
+    hitBoss, hitTarget, hitPlayer, hitObstacle, hitArc, hitShield
   };
 }
-
 function intersectSegments(ax, ay, bx, by, cx, cy, dx, dy) {
   const rX = bx - ax;
   const rY = by - ay;
@@ -124,7 +132,45 @@ function intersectSegments(ax, ay, bx, by, cx, cy, dx, dy) {
   }
   return null;
 }
-function spawnSixWayArcBeams(seg, arc, scene, now, segments, junctions) {
+
+function emitBeamRayWithReflections(ox, oy, dx, dy, ownerId, elements, straight, scene, now, segments, junctions, splitArcIds, allowArcSplit = true) {
+  let curX = ox;
+  let curY = oy;
+  let curDx = dx;
+  let curDy = dy;
+  let ignoreShieldId = null;
+
+  for (let bounce = 0; bounce <= MAX_SHIELD_BOUNCES; bounce++) {
+    const trace = traceBeamRay(curX, curY, curDx, curDy, scene, ownerId, now, elements, allowArcSplit, ignoreShieldId);
+    const seg = {
+      ownerId,
+      startX: curX, startY: curY, endX: trace.endX, endY: trace.endY,
+      dx: curDx, dy: curDy, elements: [...elements], straight,
+      hitBoss: trace.hitBoss, hitTarget: trace.hitTarget, hitPlayer: trace.hitPlayer, hitObstacle: trace.hitObstacle,
+      merged: false
+    };
+    segments.push(seg);
+
+    if (trace.hitArc && !splitArcIds.has(trace.hitArc.id)) {
+      splitArcIds.add(trace.hitArc.id);
+      spawnSixWayArcBeams(seg, trace.hitArc, scene, now, segments, junctions, splitArcIds);
+      break;
+    }
+
+    if (trace.hitShield) {
+      curX = trace.hitShield.x;
+      curY = trace.hitShield.y;
+      curDx = trace.hitShield.reflectDx;
+      curDy = trace.hitShield.reflectDy;
+      ignoreShieldId = trace.hitShield.shieldOwnerId;
+      continue;
+    }
+
+    break;
+  }
+}
+
+function spawnSixWayArcBeams(seg, arc, scene, now, segments, junctions, splitArcIds) {
   const baseAngle = Math.atan2(seg.dy, seg.dx);
   const startRadius = PROJECTILE_RADIUS + 4;
   junctions.push({ x: arc.x, y: arc.y, elements: Array.from(new Set([...seg.elements, arc.element])) });
@@ -135,15 +181,7 @@ function spawnSixWayArcBeams(seg, arc, scene, now, segments, junctions) {
     const ndy = Math.sin(angle);
     const sx = arc.x + ndx * startRadius;
     const sy = arc.y + ndy * startRadius;
-    const trace = traceBeamRay(sx, sy, ndx, ndy, scene, seg.ownerId, now, seg.elements, false);
-
-    segments.push({
-      ownerId: seg.ownerId,
-      startX: sx, startY: sy, endX: trace.endX, endY: trace.endY,
-      dx: ndx, dy: ndy, elements: [...seg.elements], straight: seg.straight,
-      hitBoss: trace.hitBoss, hitTarget: trace.hitTarget, hitPlayer: trace.hitPlayer, hitObstacle: trace.hitObstacle,
-      merged: false
-    });
+    emitBeamRayWithReflections(sx, sy, ndx, ndy, seg.ownerId, seg.elements, seg.straight, scene, now, segments, junctions, splitArcIds, false);
   }
 }
 
@@ -175,21 +213,7 @@ export function computeBeams(now = performance.now()) {
       const dy = Math.sin(angle);
       const startX = player.x + dx * (PLAYER_SIZE / 2);
       const startY = player.y + dy * (PLAYER_SIZE / 2);
-      const trace = traceBeamRay(startX, startY, dx, dy, scene, player.id, now, [element], true);
-
-      const seg = {
-        ownerId: player.id,
-        startX, startY, endX: trace.endX, endY: trace.endY,
-        dx, dy, elements: [element], straight,
-        hitBoss: trace.hitBoss, hitTarget: trace.hitTarget, hitPlayer: trace.hitPlayer, hitObstacle: trace.hitObstacle,
-        merged: false
-      };
-      segments.push(seg);
-
-      if (trace.hitArc && !splitArcIds.has(trace.hitArc.id)) {
-        splitArcIds.add(trace.hitArc.id);
-        spawnSixWayArcBeams(seg, trace.hitArc, scene, now, segments, junctions);
-      }
+      emitBeamRayWithReflections(startX, startY, dx, dy, player.id, [element], straight, scene, now, segments, junctions, splitArcIds, true);
     }
   }
 
@@ -229,19 +253,7 @@ export function computeBeams(now = performance.now()) {
       if (sumLen > 0.05) {
         const ndx = sumX / sumLen;
         const ndy = sumY / sumLen;
-        const trace = traceBeamRay(x, y, ndx, ndy, scene, a.ownerId, now, combinedElements, true);
-        const mergedSeg = {
-          ownerId: a.ownerId,
-          startX: x, startY: y, endX: trace.endX, endY: trace.endY,
-          dx: ndx, dy: ndy, elements: combinedElements, straight: a.straight && b.straight,
-          hitBoss: trace.hitBoss, hitTarget: trace.hitTarget, hitPlayer: trace.hitPlayer, hitObstacle: trace.hitObstacle,
-          merged: false
-        };
-        segments.push(mergedSeg);
-        if (trace.hitArc && !splitArcIds.has(trace.hitArc.id)) {
-          splitArcIds.add(trace.hitArc.id);
-          spawnSixWayArcBeams(mergedSeg, trace.hitArc, scene, now, segments, junctions);
-        }
+        emitBeamRayWithReflections(x, y, ndx, ndy, a.ownerId, combinedElements, a.straight && b.straight, scene, now, segments, junctions, splitArcIds, true);
       }
       mergedFound = true;
     }
@@ -249,7 +261,6 @@ export function computeBeams(now = performance.now()) {
 
   return { segments, junctions };
 }
-
 export function updateBeams(now) {
   if (state.hostConn) return;
   if (now - state.lastBeamTickAt < BEAM_TICK_MS) return;
