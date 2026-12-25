@@ -1,17 +1,17 @@
 import { CANVAS_WIDTH, CANVAS_HEIGHT, PLAYER_SIZE, PLAYER_HIT_RADIUS } from '../config.js';
 import { state } from '../state.js';
 import { arenaScene } from './arena.js';
-import { forestScene } from './forest.js';
-import { obsidianScene } from './obsidian.js';
-import { sandboxScene } from './sandbox.js';
+import { dummyRoomScene } from './dummy-room.js';
+import { gorgonaScene } from './gorgona.js';
+import { radialStrikeScene } from './vortex.js';
 import { pvpArenaScene } from './pvp-arena.js';
 import { beaconRoomScene } from './beacon-room.js';
 
 export const SCENES = [
   arenaScene,
-  forestScene,
-  obsidianScene,
-  sandboxScene,
+  gorgonaScene,
+  radialStrikeScene,
+  dummyRoomScene,
   pvpArenaScene,
   beaconRoomScene
 ];
@@ -48,7 +48,7 @@ export function applyScene(sceneId) {
   if (!next) return false;
   currentScene = next;
   state.activeSceneId = next.id;
-  if (typeof next.onEnter === 'function') next.onEnter();
+  if (typeof next.onEnter === 'function') next.onEnter(performance.now());
 
   const url = new URL(window.location.href);
   if (next.id === arenaScene.id) url.searchParams.delete('scene');
