@@ -5,6 +5,8 @@ import { resolveBridgeRiverWalkBarrier } from '../scenes/pvp-arena.js';
 import { createPlayer } from '../physics.js';
 import { ARC_CURVE_DEFAULT, normalizeArcCurve } from '../spells/elemental-projectile.js';
 import { computeSpellCost, spendPower } from '../elemental-power.js';
+import { druidBoss } from '../scenes/druid-scene.js';
+import { applyDruidTreeSelection } from '../bosses/druid.js';
 import { castSpellOnHost } from './spell-dispatch.js';
 import { getWorldState } from './world-sync.js';
 import { send } from './peer-manager.js';
@@ -87,6 +89,11 @@ function handleHostMessage(connection, message) {
   if (!message || typeof message !== 'object') return;
   if (message.type === 'scene-request' && state.players.has(connection.peer)) {
     changeScene(message.sceneId);
+    return;
+  }
+  if (message.type === 'druid-tree' && state.players.has(connection.peer) && Array.isArray(message.selectedIds)) {
+    applyDruidTreeSelection(druidBoss, message.selectedIds);
+    broadcastWorldState();
     return;
   }
   if (message.type === 'state' && state.players.has(connection.peer)) {

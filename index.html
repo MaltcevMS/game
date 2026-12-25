@@ -83,6 +83,9 @@
       <button id="tabSettingsBtn" class="menu-tab" type="button" role="tab" aria-selected="false" aria-controls="panelSettings">
         Settings
       </button>
+      <button id="tabBossSettingsBtn" class="menu-tab" type="button" role="tab" aria-selected="false" aria-controls="panelBossSettings">
+        Boss Settings
+      </button>
     </div>
 
    <!-- Connection Tab -->
@@ -126,6 +129,7 @@
         <button id="hostOrJoinBtn" class="primary-action" type="button">Host or Join</button>
       </div>
     </div>
+
 <!-- Settings Tab -->
     <div id="panelSettings" class="menu-tab-panel" role="tabpanel" aria-labelledby="tabSettingsBtn" hidden>
       <div class="menu-card settings-card">
@@ -198,6 +202,39 @@
       <div class="menu-actions">
         <button id="settingsOkBtn" class="primary-action" type="button">OK</button>
         <button id="settingsCancelBtn" class="secondary" type="button">Cancel</button>
+      </div>
+    </div>
+
+<!-- Boss Settings Tab -->
+    <div id="panelBossSettings" class="menu-tab-panel" role="tabpanel" aria-labelledby="tabBossSettingsBtn" hidden>
+      <div class="menu-card boss-settings-card">
+        <div class="binding-header">
+          <h2 class="binding-title">DRUID — SKILLS &amp; PROGRESSION TREE</h2>
+          <p class="binding-subtitle">Click any node to select it along with all prerequisite improvements leading to it.</p>
+        </div>
+
+        <div class="boss-settings-layout">
+          <div class="boss-skills-column">
+            <h3 class="boss-subhead">BASE SKILLS</h3>
+            <div id="druidSkillList" class="druid-skill-list"></div>
+          </div>
+
+          <div class="boss-tree-column">
+            <div class="boss-tree-header">
+              <h3 class="boss-subhead">PROGRESSION &amp; ULTIMATES</h3>
+              <span id="druidTreeCount" class="cat-count-badge">0 SELECTED</span>
+            </div>
+            <div id="druidTreeWrap" class="druid-tree-wrap"></div>
+            <div id="druidNodeInspector" class="druid-node-inspector">
+              Hover or click a node to inspect its upgrade effect.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="menu-actions">
+        <button id="bossTreeApplyBtn" class="primary-action" type="button">Apply</button>
+        <button id="bossTreeResetBtn" class="secondary" type="button">Reset</button>
       </div>
     </div>
   </div>

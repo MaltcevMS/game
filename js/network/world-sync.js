@@ -77,6 +77,7 @@ export function getWorldState() {
     sceneState: scene.serialize(now)
   };
 }
+
 function syncBossHits(hits, now) {
   if (!Array.isArray(hits)) return;
   const activeIds = new Set();
@@ -113,7 +114,6 @@ function hydrateActiveCharge(ownerId, raw) {
     charges
   };
 }
-
 export function applyWorldState(message) {
   if (!message || message.type !== 'world' || !Array.isArray(message.players)) return;
   const sceneChanged = typeof message.sceneId === 'string'
@@ -143,7 +143,8 @@ export function applyWorldState(message) {
     if (remote.id === state.myId) {
       const local = state.players.get(state.myId);
       if (local) {
-        if (!state.hasAuthoritativePlayerState || sceneChanged || deadFor > 0) {
+        const pullSnap = Math.hypot(remote.x - local.x, remote.y - local.y) > 130;
+        if (!state.hasAuthoritativePlayerState || sceneChanged || deadFor > 0 || pullSnap) {
           local.x = remote.x;
           local.y = remote.y;
           local.angle = remote.angle;
@@ -255,16 +256,10 @@ export function applyWorldState(message) {
       activeIds.add(w.id);
       if (!state.chargeWaves.has(w.id)) {
         state.chargeWaves.set(w.id, {
-          id: w.id,
-          ownerId: w.ownerId,
-          element: w.element,
-          x: w.x,
-          y: w.y,
+          id: w.id, ownerId: w.ownerId, element: w.element, x: w.x, y: w.y,
           startTime: now - (Number.isFinite(w.age) ? w.age : 0),
           duration: w.duration || 500,
-          startRadius: w.startRadius || 26,
-          maxRadius: w.maxRadius || 240,
-          hitIds: new Set()
+          startRadius: w.startRadius || 26, maxRadius: w.maxRadius || 240, hitIds: new Set()
         });
       }
     }

@@ -1,6 +1,8 @@
 import { MOVEMENT_KEYS, NETWORK_UPDATE_MS, WORLD_UPDATE_MS, ELEMENT_ORDER } from './config.js';
 import { state, isPetrified, currentChargeRatio } from './state.js';
 import { getActiveScene, applyScene, resetPlayersForScene, getInitialSceneId } from './scenes/scene-manager.js';
+import { druidBoss } from './scenes/druid-scene.js';
+import { stepDruidClientVisuals } from './bosses/druid-sync.js';
 import { createPlayer, updatePlayer, updateFloatingDamage } from './physics.js';
 import { updateLocalBeamState, updateBeams } from './spells/elemental-beam.js';
 import { spawnAoe, updateAoes } from './spells/elemental-aoe.js';
@@ -112,6 +114,7 @@ function finishArcAim() {
   const spawned = spawnElementalProjectile(player, state.selectedElement, targetX, targetY, state.arcCurve, now, burst);
   if (spawned && state.isHost) broadcastWorldState();
 }
+
 function finishWallAim() {
   if (!state.isAimingWall) return;
   state.isAimingWall = false;
@@ -258,6 +261,7 @@ window.addEventListener('wheel', (event) => {
   const next = ELEMENT_ORDER[(idx + dir + ELEMENT_ORDER.length) % ELEMENT_ORDER.length];
   selectElement(next);
 }, { passive: false });
+
 window.addEventListener('keydown', (event) => {
   if (event.code === 'Escape') {
     event.preventDefault();
@@ -327,9 +331,7 @@ dom.canvas.addEventListener('pointerdown', (event) => {
     if (startElementalCharge(player, state.selectedElement, now)) {
       state.isChargingCircle = true;
       setElementSelectionLocked(true);
-      if (state.hostConn) {
-        send(state.hostConn, { type: 'cast-spell', spellId: 'elemental-charge-start', element: state.selectedElement });
-      }
+      if (state.hostConn) send(state.hostConn, { type: 'cast-spell', spellId: 'elemental-charge-start', element: state.selectedElement });
       if (dom.canvas.setPointerCapture) dom.canvas.setPointerCapture(event.pointerId);
     }
   } else if (spellId === 'elemental-shield') {
@@ -339,12 +341,7 @@ dom.canvas.addEventListener('pointerdown', (event) => {
       state.isShielding = true;
       setElementSelectionLocked(true);
       if (state.hostConn) {
-        send(state.hostConn, {
-          type: 'cast-spell',
-          spellId: 'elemental-shield-start',
-          element: state.selectedElement,
-          shieldMode: state.shieldMode
-        });
+        send(state.hostConn, { type: 'cast-spell', spellId: 'elemental-shield-start', element: state.selectedElement, shieldMode: state.shieldMode });
       } else if (state.isHost) {
         broadcastWorldState();
       }
@@ -355,10 +352,7 @@ dom.canvas.addEventListener('pointerdown', (event) => {
     updateMouseWorldCoords(event.clientX, event.clientY);
     heldChannelSlot = slot;
     state.isBeaming = true;
-    if (player) {
-      player.isBeaming = true;
-      player.beamElement = state.selectedElement;
-    }
+    if (player) { player.isBeaming = true; player.beamElement = state.selectedElement; }
     sendLocalPlayerState();
     if (dom.canvas.setPointerCapture) dom.canvas.setPointerCapture(event.pointerId);
   } else {
@@ -369,19 +363,10 @@ dom.canvas.addEventListener('pointerdown', (event) => {
 
 dom.canvas.addEventListener('mousemove', (event) => updateMouseWorldCoords(event.clientX, event.clientY));
 window.addEventListener('pointermove', (event) => {
-  if (
-    event.target === dom.canvas
-    || heldChannelSlot !== null
-    || state.isAimingArc
-    || state.isAimingWall
-    || state.isShielding
-    || state.isChargingCircle
-  ) {
+  if (event.target === dom.canvas || heldChannelSlot !== null || state.isAimingArc || state.isAimingWall || state.isShielding || state.isChargingCircle) {
     updateMouseWorldCoords(event.clientX, event.clientY);
   }
-  if (heldChannelSlot && (event.buttons & SLOT_TO_BUTTON_MASK[heldChannelSlot]) === 0) {
-    stopHeldChannels();
-  }
+  if (heldChannelSlot && (event.buttons & SLOT_TO_BUTTON_MASK[heldChannelSlot]) === 0) stopHeldChannels();
 });
 window.addEventListener('pointerup', (event) => {
   const slot = BUTTON_TO_SLOT[event.button];
@@ -395,26 +380,16 @@ window.addEventListener('pointerup', (event) => {
 });
 window.addEventListener('pointercancel', (event) => {
   if (heldChannelSlot && (event.buttons & SLOT_TO_BUTTON_MASK[heldChannelSlot]) !== 0) return;
-  finishArcAim();
-  finishWallAim();
-  finishElementalCharge();
-  finishShieldHold();
-  stopHeldChannels();
+  finishArcAim(); finishWallAim(); finishElementalCharge(); finishShieldHold(); stopHeldChannels();
 });
 window.addEventListener('resize', fitArena);
 window.addEventListener('popstate', () => changeScene(getInitialSceneId()));
 
 setOnSceneSelect(changeScene);
-initUiEvents(startHostOrJoin, () => {
-  if (state.isHost) broadcastWorldState();
-});
+initUiEvents(startHostOrJoin, () => { if (state.isHost) broadcastWorldState(); });
 resetPlayersForScene(() => {
-  state.isAimingArc = false;
-  state.isAimingWall = false;
-  state.isChargingCircle = false;
-  state.isShielding = false;
-  stopHeldChannels();
-  setElementSelectionLocked(false);
+  state.isAimingArc = false; state.isAimingWall = false; state.isChargingCircle = false; state.isShielding = false;
+  stopHeldChannels(); setElementSelectionLocked(false);
 });
 renderSceneExplorer();
 setSceneExplorerVisible(true);
@@ -431,13 +406,11 @@ function frame(now) {
 
   if (!state.hostConn) {
     getActiveScene().update(now, () => {
-      state.isAimingArc = false;
-      state.isAimingWall = false;
-      state.isChargingCircle = false;
-      state.isShielding = false;
-      stopHeldChannels();
-      setElementSelectionLocked(false);
+      state.isAimingArc = false; state.isAimingWall = false; state.isChargingCircle = false; state.isShielding = false;
+      stopHeldChannels(); setElementSelectionLocked(false);
     });
+  } else if (state.activeSceneId === 'druid') {
+    stepDruidClientVisuals(druidBoss, deltaSeconds, now);
   }
 
   updatePlayer(deltaSeconds, now);
@@ -459,24 +432,15 @@ function frame(now) {
     const localPlayer = state.players.get(state.myId);
     const triple = state.keys.has('ShiftLeft') || state.keys.has('ShiftRight');
     const drain = computeSpellCost('elemental-beam', { triple }) * deltaSeconds;
-    if (localPlayer && !spendPower(localPlayer, state.selectedElement, drain)) {
-      stopHeldChannels();
-    }
+    if (localPlayer && !spendPower(localPlayer, state.selectedElement, drain)) stopHeldChannels();
   }
 
   renderPowerPoolsUi();
   renderBottomHud();
   renderFrame(ctx, dom.canvas, now);
 
-  if (now - lastNetworkUpdate >= NETWORK_UPDATE_MS) {
-    sendLocalPlayerState(now);
-    lastNetworkUpdate = now;
-  }
-
-  if (state.isHost && now - lastWorldUpdate >= WORLD_UPDATE_MS) {
-    broadcastWorldState();
-    lastWorldUpdate = now;
-  }
+  if (now - lastNetworkUpdate >= NETWORK_UPDATE_MS) { sendLocalPlayerState(now); lastNetworkUpdate = now; }
+  if (state.isHost && now - lastWorldUpdate >= WORLD_UPDATE_MS) { broadcastWorldState(); lastWorldUpdate = now; }
 
   requestAnimationFrame(frame);
 }

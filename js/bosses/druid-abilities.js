@@ -1,0 +1,225 @@
+import { PROJECTILE_RADIUS, BEAM_RADIUS, MOVE_SPEED } from '../config.js';
+import { state } from '../state.js';
+import { computeBeams } from '../spells/elemental-beam.js';
+import { findClosestPlayer } from './base-boss.js';
+
+export const ROOT_RADIUS = 44;
+export const LINE_HALF_WIDTH = 20;
+
+export function pointToSegmentDist(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy || 1;
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+export function trackPlayerVelocities(players, dt) {
+  if (!(dt > 0.0001)) return;
+  for (const p of players.values()) {
+    if (Number.isFinite(p._prevTrackX) && Number.isFinite(p._prevTrackY)) {
+      const rawVx = (p.x - p._prevTrackX) / dt;
+      const rawVy = (p.y - p._prevTrackY) / dt;
+      p.estVx = (p.estVx || 0) * 0.55 + rawVx * 0.45;
+      p.estVy = (p.estVy || 0) * 0.55 + rawVy * 0.45;
+    }
+    p._prevTrackX = p.x;
+    p._prevTrackY = p.y;
+  }
+}
+
+function estimatePlayerVelocity(player) {
+  if (player.id === state.myId) {
+    const hx = Number(state.keys.has('KeyD') || state.keys.has('ArrowRight'))
+      - Number(state.keys.has('KeyA') || state.keys.has('ArrowLeft'));
+    const vy = Number(state.keys.has('KeyS') || state.keys.has('ArrowDown'))
+      - Number(state.keys.has('KeyW') || state.keys.has('ArrowUp'));
+    const len = Math.hypot(hx, vy);
+    if (len > 0) return { vx: (hx / len) * MOVE_SPEED, vy: (vy / len) * MOVE_SPEED };
+  }
+  return { vx: player.estVx || 0, vy: player.estVy || 0 };
+}
+
+export function selectTargetPlayer(boss, players, now) {
+  const alive = Array.from(players.values()).filter((p) => !(p.deadUntil > now));
+  if (!alive.length) return null;
+  if (boss.upgrades.targetWeakest) {
+    return alive.reduce((weak, p) => ((p.hp ?? 10) < (weak.hp ?? 10) ? p : weak), alive[0]);
+  }
+  return findClosestPlayer(new Map(alive.map((p) => [p.id, p])), boss.x, boss.y);
+}
+
+export function spawnDamagingRoots(boss, target, now) {
+  const upg = boss.upgrades;
+  const delaySec = upg.rootDelayMs / 1000;
+  const vel = upg.predictRoots ? estimatePlayerVelocity(target) : { vx: 0, vy: 0 };
+  const baseX = target.x + vel.vx * delaySec;
+  const baseY = target.y + vel.vy * delaySec;
+
+  for (let i = 0; i < upg.rootCount; i++) {
+    let ox = 0;
+    let oy = 0;
+    if (i > 0) {
+      const a = ((Math.PI * 2) / Math.max(1, upg.rootCount - 1)) * (i - 1) + Math.random() * 0.5;
+      const dist = 62 + (i % 2) * 28;
+      ox = Math.cos(a) * dist;
+      oy = Math.sin(a) * dist;
+    }
+    boss.roots.push({
+      id: `root:${now}:${i}:${Math.random().toString(36).slice(2, 6)}`,
+      x: baseX + ox,
+      y: baseY + oy,
+      radius: ROOT_RADIUS,
+      startTime: now,
+      delayMs: upg.rootDelayMs,
+      nextTickAt: now + upg.rootDelayMs,
+      expiresAt: now + upg.rootDelayMs + 1500
+    });
+  }
+}
+
+export function spawnThornLine(boss, target, now) {
+  const vel = boss.upgrades.predictLine ? estimatePlayerVelocity(target) : { vx: 0, vy: 0 };
+  const angle = Math.atan2(target.y + vel.vy - boss.y, target.x + vel.vx - boss.x);
+  boss.facingAngle = angle;
+  boss.lines.push({
+    id: `line:${now}:${Math.random().toString(36).slice(2, 6)}`,
+    x1: boss.x + Math.cos(angle) * (boss.radius + 6),
+    y1: boss.y + Math.sin(angle) * (boss.radius + 6),
+    x2: boss.x + Math.cos(angle) * 560,
+    y2: boss.y + Math.sin(angle) * 560,
+    angle,
+    startTime: now,
+    delayMs: 1000,
+    fired: false,
+    expiresAt: now + 1240
+  });
+}
+
+export function triggerPrisonUltimate(boss, players, now) {
+  const walls = [];
+  const count = 12;
+  const weakIndex = Math.floor(Math.random() * count);
+  for (let i = 0; i < count; i++) {
+    const a = (Math.PI * 2 * i) / count;
+    const isWeak = i === weakIndex;
+    walls.push({
+      id: `prison-wall-${i}`,
+      x: boss.x + Math.cos(a) * 175,
+      y: boss.y + Math.sin(a) * 175,
+      radius: isWeak ? 22 : 32,
+      hp: isWeak ? 5 : 20,
+      maxHp: isWeak ? 5 : 20,
+      isWeak,
+      hitUntil: 0
+    });
+  }
+  let idx = 0;
+  for (const p of players.values()) {
+    if (p.deadUntil > now) continue;
+    const a = (Math.PI * 2 * idx++) / Math.max(1, players.size);
+    p.x = boss.x + Math.cos(a) * 85;
+    p.y = boss.y + Math.sin(a) * 85;
+  }
+  boss.prison = { startTime: now, durationMs: 5000, radius: 175, walls };
+}
+
+export function triggerCageUltimate(boss, target, now) {
+  if (!target) return;
+  boss.cage = {
+    targetId: target.id, x: target.x, y: target.y,
+    startTime: now, durationMs: 4000, hp: 7, maxHp: 7, hitUntil: 0
+  };
+}
+
+export function processDestructibleHits(boss, now) {
+  const structs = [];
+  if (boss.prison) structs.push(...boss.prison.walls.filter((w) => w.hp > 0));
+  if (boss.cage && boss.cage.hp > 0) structs.push({ ...boss.cage, radius: 34, _isCage: true });
+  if (!structs.length) return;
+
+  const hitStruct = (st) => {
+    if (st._isCage && boss.cage) {
+      boss.cage.hp = Math.max(0, boss.cage.hp - 1);
+      boss.cage.hitUntil = now + 140;
+      if (boss.cage.hp <= 0) boss.cage = null;
+    } else {
+      st.hp = Math.max(0, st.hp - 1);
+      st.hitUntil = now + 140;
+    }
+  };
+
+  for (const [arcId, arc] of state.arcProjectiles) {
+    const hit = structs.find((st) => Math.hypot(arc.x - st.x, arc.y - st.y) <= st.radius + PROJECTILE_RADIUS + 4);
+    if (hit) { hitStruct(hit); state.arcProjectiles.delete(arcId); }
+  }
+  for (const [aoeId, aoe] of state.aoes) {
+    for (const st of structs) {
+      const key = `${aoeId}:${st.id || 'cage'}`;
+      if (!boss.consumedHitIds.has(key) && Math.hypot(aoe.x - st.x, aoe.y - st.y) <= st.radius + aoe.radius) {
+        boss.consumedHitIds.add(key);
+        hitStruct(st);
+      }
+    }
+  }
+  if (now - (boss._lastStructBeamTick || 0) >= 250) {
+    const { segments } = computeBeams(now);
+    let anyHit = false;
+    for (const seg of segments) {
+      for (const st of structs) {
+        if (pointToSegmentDist(st.x, st.y, seg.startX, seg.startY, seg.endX, seg.endY) <= st.radius + BEAM_RADIUS + 4) {
+          hitStruct(st);
+          anyHit = true;
+        }
+      }
+    }
+    if (anyHit) boss._lastStructBeamTick = now;
+  }
+}
+
+export function updateEvasionMovement(boss, players, bounds, dt, now) {
+  let dodgeX = 0;
+  let dodgeY = 0;
+
+  if (boss.upgrades.evadeSpells) {
+    for (const arc of state.arcProjectiles.values()) {
+      const dx = boss.x - arc.x;
+      const dy = boss.y - arc.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 260 && dist > 1) {
+        const vx = arc.targetX - arc.startX;
+        const vy = arc.targetY - arc.startY;
+        const px = -vy / (Math.hypot(vx, vy) || 1);
+        const py = vx / (Math.hypot(vx, vy) || 1);
+        const side = (dx * px + dy * py) >= 0 ? 1 : -1;
+        dodgeX += (px * side + dx / dist) * 1.6;
+        dodgeY += (py * side + dy / dist) * 1.6;
+      }
+    }
+    for (const seg of computeBeams(now).segments) {
+      if (pointToSegmentDist(boss.x, boss.y, seg.startX, seg.startY, seg.endX, seg.endY) < boss.radius + 55) {
+        const side = ((boss.x - seg.startX) * -seg.dy + (boss.y - seg.startY) * seg.dx) >= 0 ? 1 : -1;
+        dodgeX += -seg.dy * side * 2.0;
+        dodgeY += seg.dx * side * 2.0;
+      }
+    }
+  }
+
+  const target = selectTargetPlayer(boss, players, now);
+  if (target) {
+    const dx = target.x - boss.x;
+    const dy = target.y - boss.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    boss.facingAngle = Math.atan2(dy, dx);
+    if (dist < 220) { dodgeX -= (dx / dist) * 0.8; dodgeY -= (dy / dist) * 0.8; }
+    else if (dist > 440) { dodgeX += (dx / dist) * 0.75; dodgeY += (dy / dist) * 0.75; }
+  }
+
+  const len = Math.hypot(dodgeX, dodgeY);
+  if (len > 0.05 && !boss.prison && !boss.shockwave) {
+    const speed = boss.upgrades.evadeSpells ? boss.moveSpeed * 1.35 : boss.moveSpeed * 0.75;
+    const pad = boss.radius + 24;
+    boss.x = Math.max(pad, Math.min(bounds.width - pad, boss.x + (dodgeX / len) * speed * dt));
+    boss.y = Math.max(pad, Math.min(bounds.height - pad, boss.y + (dodgeY / len) * speed * dt));
+  }
+}

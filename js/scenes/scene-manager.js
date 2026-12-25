@@ -4,6 +4,7 @@ import { arenaScene } from './arena-scene.js';
 import { dummyRoomScene } from './dummy-room.js';
 import { gorgonaScene } from './gorgona-scene.js';
 import { radialStrikeScene } from './vortex-scene.js';
+import { druidScene } from './druid-scene.js';
 import { pvpArenaScene } from './pvp-arena.js';
 import { beaconRoomScene } from './beacon-room.js';
 import { escortRelicScene } from './escort-relic-room.js';
@@ -12,6 +13,7 @@ export const SCENES = [
   arenaScene,
   gorgonaScene,
   radialStrikeScene,
+  druidScene,
   dummyRoomScene,
   pvpArenaScene,
   beaconRoomScene,
