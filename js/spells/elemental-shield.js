@@ -51,6 +51,7 @@ function pushEntityAway(entity, fromX, fromY, distance, isPlayer = false) {
     resolveSceneObstacleCollisions(entity, PLAYER_HIT_RADIUS);
     entity.x = Math.max(pad, Math.min(scene.width - pad, entity.x));
     entity.y = Math.max(pad, Math.min(scene.height - pad, entity.y));
+    entity.pushedUntil = performance.now() + 180;
     if (entity.id === state.myId) {
       state.camera.x = entity.x;
       state.camera.y = entity.y;

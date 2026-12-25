@@ -71,13 +71,16 @@ function acceptPlayerState(playerId, message) {
   }
 
   player.angle = message.angle;
-  const scene = getActiveScene();
-  const prevX = player.x;
-  const prevY = player.y;
-  player.x = Math.max(PLAYER_SIZE / 2, Math.min(scene.width - PLAYER_SIZE / 2, message.x));
-  player.y = Math.max(PLAYER_SIZE / 2, Math.min(scene.height - PLAYER_SIZE / 2, message.y));
-  resolveBridgeRiverWalkBarrier(prevX, prevY, player);
-  resolveSceneObstacleCollisions(player, PLAYER_HIT_RADIUS);
+
+  if (!(player.pushedUntil > now)) {
+    const scene = getActiveScene();
+    const prevX = player.x;
+    const prevY = player.y;
+    player.x = Math.max(PLAYER_SIZE / 2, Math.min(scene.width - PLAYER_SIZE / 2, message.x));
+    player.y = Math.max(PLAYER_SIZE / 2, Math.min(scene.height - PLAYER_SIZE / 2, message.y));
+    resolveBridgeRiverWalkBarrier(prevX, prevY, player);
+    resolveSceneObstacleCollisions(player, PLAYER_HIT_RADIUS);
+  }
 }
 
 function handleHostMessage(connection, message) {

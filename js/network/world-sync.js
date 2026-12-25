@@ -27,6 +27,7 @@ export function getWorldState() {
         earth: Math.round(p.power.earth * 10) / 10
       } : null,
       deadFor: Math.max(0, (p.deadUntil || 0) - now),
+      pushedFor: Math.max(0, (p.pushedUntil || 0) - now),
       petrifiedFor: Math.max(0, p.petrifiedUntil - now),
       hitFor: Math.max(0, p.hitUntil - now),
       isAimingArc: p.id === state.myId ? state.isAimingArc : p.isAimingArc === true,
@@ -128,6 +129,7 @@ export function applyWorldState(message) {
     if (!remote || typeof remote.id !== 'string') continue;
     if (![remote.x, remote.y, remote.angle, remote.hp].every(Number.isFinite)) continue;
     const deadFor = Number.isFinite(remote.deadFor) ? Math.max(0, remote.deadFor) : 0;
+    const pushedFor = Number.isFinite(remote.pushedFor) ? Math.max(0, remote.pushedFor) : 0;
     const petrifiedFor = Number.isFinite(remote.petrifiedFor) ? Math.max(0, remote.petrifiedFor) : 0;
     const hitFor = Number.isFinite(remote.hitFor) ? Math.max(0, remote.hitFor) : 0;
     const activeBuff = Object.hasOwn(ELEMENT_COLORS, remote.buffElement) && remote.buffFor > 0
@@ -138,10 +140,14 @@ export function applyWorldState(message) {
     if (remote.id === state.myId) {
       const local = state.players.get(state.myId);
       if (local) {
-        if (!state.hasAuthoritativePlayerState || sceneChanged || deadFor > 0) {
+        if (!state.hasAuthoritativePlayerState || sceneChanged || deadFor > 0 || pushedFor > 0) {
           local.x = remote.x;
           local.y = remote.y;
-          local.angle = remote.angle;
+          if (!state.hasAuthoritativePlayerState || sceneChanged || deadFor > 0) {
+            local.angle = remote.angle;
+          }
+          state.camera.x = local.x;
+          state.camera.y = local.y;
           state.hasAuthoritativePlayerState = true;
         }
         local.hp = remote.hp;
@@ -152,6 +158,7 @@ export function applyWorldState(message) {
           }
         }
         local.deadUntil = deadFor > 0 ? now + deadFor : 0;
+        local.pushedUntil = pushedFor > 0 ? now + pushedFor : 0;
         local.petrifiedUntil = now + petrifiedFor;
         local.hitUntil = now + hitFor;
         local.activeBuff = activeBuff;
@@ -180,6 +187,7 @@ export function applyWorldState(message) {
       color: PLAYER_COLORS.includes(remote.color) ? remote.color : DEFAULT_PLAYER_COLOR,
       x: remote.x, y: remote.y, angle: remote.angle, hp: remote.hp,
       deadUntil: deadFor > 0 ? now + deadFor : 0,
+      pushedUntil: pushedFor > 0 ? now + pushedFor : 0,
       petrifiedUntil: now + petrifiedFor, hitUntil: now + hitFor,
       activeBuff,
       activeCharge,
