@@ -6,6 +6,7 @@ import { gorgonaScene } from './gorgona-scene.js';
 import { radialStrikeScene } from './vortex-scene.js';
 import { pvpArenaScene } from './pvp-arena.js';
 import { beaconRoomScene } from './beacon-room.js';
+import { escortRelicScene } from './escort-relic-room.js';
 
 export const SCENES = [
   arenaScene,
@@ -13,7 +14,8 @@ export const SCENES = [
   radialStrikeScene,
   dummyRoomScene,
   pvpArenaScene,
-  beaconRoomScene
+  beaconRoomScene,
+  escortRelicScene
 ];
 
 const SCENE_MAP = new Map(SCENES.map((scene) => [scene.id, scene]));
