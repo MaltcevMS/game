@@ -1,9 +1,14 @@
 import {
   SHIELD_RADIUS, SHIELD_HALF_ANGLE, SHIELD_DURATION_MS, SHIELD_COOLDOWN_MS,
-  ELEMENT_COLORS, PROJECTILE_RADIUS
+  ELEMENT_COLORS, PROJECTILE_RADIUS, PLAYER_SIZE, PLAYER_HIT_RADIUS
 } from '../config.js';
 import { state, isPetrified } from '../state.js';
+import { getActiveScene, resolveSceneObstacleCollisions } from '../scenes/scene-manager.js';
+import { resolveBridgeRiverWalkBarrier } from '../scenes/pvp-arena.js';
 import { computeSpellCost, spendPower } from '../elemental-power.js';
+
+const SHIELD_PUSH_FORCE = 22;
+const SHIELD_CLASH_MULTIPLIER = 3;
 
 export function normalizeAngle(a) {
   while (a > Math.PI) a -= Math.PI * 2;
@@ -18,16 +23,49 @@ export function isFriendlyOwner(ownerId, shieldOwnerId) {
   return state.players.has(ownerId);
 }
 
-export function findShieldRayHit(ox, oy, dx, dy, beamOwnerId, now, maxDist, ignoreShieldOwnerId = null) {
+function isPointInShieldArc(px, py, owner, margin = 0) {
+  const dx = px - owner.x;
+  const dy = py - owner.y;
+  const dist = Math.hypot(dx, dy);
+  if (Math.abs(dist - SHIELD_RADIUS) > margin) return false;
+  const diff = Math.abs(normalizeAngle(Math.atan2(dy, dx) - owner.angle));
+  return !(diff > SHIELD_HALF_ANGLE);
+}
+
+function pushEntityAway(entity, fromX, fromY, distance, isPlayer = false) {
+  const scene = getActiveScene();
+  const dx = entity.x - fromX;
+  const dy = entity.y - fromY;
+  const len = Math.hypot(dx, dy);
+  const nx = len > 0.001 ? dx / len : 1;
+  const ny = len > 0.001 ? dy / len : 0;
+
+  const prevX = entity.x;
+  const prevY = entity.y;
+  const pad = isPlayer ? PLAYER_SIZE / 2 : (entity.radius ?? 24);
+  entity.x = Math.max(pad, Math.min(scene.width - pad, entity.x + nx * distance));
+  entity.y = Math.max(pad, Math.min(scene.height - pad, entity.y + ny * distance));
+
+  if (isPlayer) {
+    resolveBridgeRiverWalkBarrier(prevX, prevY, entity);
+    resolveSceneObstacleCollisions(entity, PLAYER_HIT_RADIUS);
+    entity.x = Math.max(pad, Math.min(scene.width - pad, entity.x));
+    entity.y = Math.max(pad, Math.min(scene.height - pad, entity.y));
+    if (entity.id === state.myId) {
+      state.camera.x = entity.x;
+      state.camera.y = entity.y;
+    }
+  }
+}
+
+export function findShieldRayHit(ox, oy, dx, dy, beamOwnerId, now, maxDist, ignoreShieldOwnerId = null, sourceElements = []) {
   let best = null;
 
   for (const [shieldOwnerId, shield] of state.shields) {
     if (shieldOwnerId === ignoreShieldOwnerId) continue;
-    if (shieldOwnerId === beamOwnerId && Math.hypot(ox - (state.players.get(shieldOwnerId)?.x ?? ox), oy - (state.players.get(shieldOwnerId)?.y ?? oy)) < SHIELD_RADIUS) {
-      continue;
-    }
     const owner = state.players.get(shieldOwnerId);
     if (!owner || owner.deadUntil > now || now - shield.startTime >= shield.duration) continue;
+    if (shieldOwnerId === beamOwnerId && Math.hypot(ox - owner.x, oy - owner.y) < SHIELD_RADIUS) continue;
 
     const fx = ox - owner.x;
     const fy = oy - owner.y;
@@ -44,18 +82,18 @@ export function findShieldRayHit(ox, oy, dx, dy, beamOwnerId, now, maxDist, igno
       const hx = ox + dx * t;
       const hy = oy + dy * t;
       const hitAngle = Math.atan2(hy - owner.y, hx - owner.x);
-      if (Math.abs(normalizeAngle(hitAngle - owner.angle)) <= SHIELD_HALF_ANGLE) {
+      if (!(Math.abs(normalizeAngle(hitAngle - owner.angle)) > SHIELD_HALF_ANGLE)) {
         const nx = Math.cos(hitAngle);
         const ny = Math.sin(hitAngle);
-        // Only reflect/block beams hitting the front face of the shield arc
-        if (dx * nx + dy * ny < 0) {
-          const dot = dx * nx + dy * ny;
+        const dot = dx * nx + dy * ny;
+        if (dot < 0) {
+          const sameElement = sourceElements.includes(shield.element);
           best = {
             distance: t,
             x: hx,
             y: hy,
             shieldOwnerId,
-            friendly: isFriendlyOwner(beamOwnerId, shieldOwnerId),
+            friendly: isFriendlyOwner(beamOwnerId, shieldOwnerId) && sameElement,
             reflectDx: dx - 2 * dot * nx,
             reflectDy: dy - 2 * dot * ny
           };
@@ -112,6 +150,8 @@ export function spawnShield(player, element, now = performance.now()) {
 }
 
 export function updateShields(now) {
+  const scene = getActiveScene();
+
   for (const [ownerId, shield] of state.shields) {
     const owner = state.players.get(ownerId);
     if (!owner || owner.deadUntil > now || now - shield.startTime >= shield.duration) {
@@ -121,37 +161,47 @@ export function updateShields(now) {
 
     for (const [arcId, arc] of state.arcProjectiles) {
       if (arc.reflectedBy === ownerId && now - (arc.lastReflectedAt || 0) < 180) continue;
-      const dx = arc.x - owner.x;
-      const dy = arc.y - owner.y;
-      const dist = Math.hypot(dx, dy);
-      if (Math.abs(dist - SHIELD_RADIUS) <= PROJECTILE_RADIUS + 10) {
-        const diff = Math.abs(normalizeAngle(Math.atan2(dy, dx) - owner.angle));
-        if (diff <= SHIELD_HALF_ANGLE) {
-          if (isFriendlyOwner(arc.ownerId, ownerId)) {
-            reflectArcOffShield(arc, owner);
-          } else {
-            state.arcProjectiles.delete(arcId);
-          }
+      if (isPointInShieldArc(arc.x, arc.y, owner, PROJECTILE_RADIUS + 10)) {
+        if (isFriendlyOwner(arc.ownerId, ownerId) && arc.element === shield.element) {
+          reflectArcOffShield(arc, owner);
+        } else {
+          state.arcProjectiles.delete(arcId);
         }
       }
     }
 
     for (const [projId, proj] of state.projectiles) {
       const projOwnerId = proj.ownerId || projId.split(':')[0];
-      const dx = proj.x - owner.x;
-      const dy = proj.y - owner.y;
-      const dist = Math.hypot(dx, dy);
-      if (Math.abs(dist - SHIELD_RADIUS) <= (proj.radius ?? PROJECTILE_RADIUS) + 10) {
-        const diff = Math.abs(normalizeAngle(Math.atan2(dy, dx) - owner.angle));
-        if (diff <= SHIELD_HALF_ANGLE) {
-          if (isFriendlyOwner(projOwnerId, ownerId)) {
-            const speed = Math.hypot(proj.vx || 0, proj.vy || 0) || 460;
-            proj.vx = Math.cos(owner.angle) * speed;
-            proj.vy = Math.sin(owner.angle) * speed;
-          } else {
-            state.projectiles.delete(projId);
-          }
+      if (isPointInShieldArc(proj.x, proj.y, owner, (proj.radius ?? PROJECTILE_RADIUS) + 10)) {
+        if (isFriendlyOwner(projOwnerId, ownerId) && proj.element === shield.element) {
+          const speed = Math.hypot(proj.vx || 0, proj.vy || 0) || 460;
+          proj.vx = Math.cos(owner.angle) * speed;
+          proj.vy = Math.sin(owner.angle) * speed;
+        } else {
+          state.projectiles.delete(projId);
         }
+      }
+    }
+
+    for (const other of state.players.values()) {
+      if (other.id === ownerId || other.deadUntil > now) continue;
+      if (!isPointInShieldArc(other.x, other.y, owner, PLAYER_HIT_RADIUS + 8)) continue;
+
+      const otherShield = state.shields.get(other.id);
+      const otherActive = otherShield && (now - otherShield.startTime < otherShield.duration);
+      const shieldsMeet = otherActive && isPointInShieldArc(owner.x, owner.y, other, PLAYER_HIT_RADIUS + 16);
+      const force = shieldsMeet ? SHIELD_PUSH_FORCE * SHIELD_CLASH_MULTIPLIER : SHIELD_PUSH_FORCE;
+
+      pushEntityAway(other, owner.x, owner.y, force, true);
+      if (shieldsMeet) {
+        pushEntityAway(owner, other.x, other.y, force, true);
+      }
+    }
+
+    for (const target of scene.targets || []) {
+      if (target.static) continue;
+      if (isPointInShieldArc(target.x, target.y, owner, (target.radius ?? 24) + 8)) {
+        pushEntityAway(target, owner.x, owner.y, SHIELD_PUSH_FORCE, false);
       }
     }
   }

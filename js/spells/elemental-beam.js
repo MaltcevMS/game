@@ -54,7 +54,7 @@ function traceBeamRay(ox, oy, dx, dy, scene, ownerId, now, sourceElements = [], 
   let hitArc = null;
   let hitShield = null;
 
-  const shieldHit = findShieldRayHit(ox, oy, dx, dy, ownerId, now, bestDist, ignoreShieldOwnerId);
+  const shieldHit = findShieldRayHit(ox, oy, dx, dy, ownerId, now, bestDist, ignoreShieldOwnerId, sourceElements);
   if (shieldHit && shieldHit.distance < bestDist) {
     bestDist = shieldHit.distance;
     hitShield = shieldHit.friendly ? shieldHit : null;
