@@ -323,6 +323,7 @@ dom.canvas.addEventListener('pointerdown', (event) => {
     if (dom.canvas.setPointerCapture) dom.canvas.setPointerCapture(event.pointerId);
   } else if (spellId === 'elemental-charge') {
     if (isBusy) return;
+    updateMouseWorldCoords(event.clientX, event.clientY);
     if (startElementalCharge(player, state.selectedElement, now)) {
       state.isChargingCircle = true;
       setElementSelectionLocked(true);
@@ -333,6 +334,7 @@ dom.canvas.addEventListener('pointerdown', (event) => {
     }
   } else if (spellId === 'elemental-shield') {
     if (isBusy) return;
+    updateMouseWorldCoords(event.clientX, event.clientY);
     if (startShieldHold(player, state.selectedElement, state.shieldMode, now)) {
       state.isShielding = true;
       setElementSelectionLocked(true);
@@ -367,9 +369,18 @@ dom.canvas.addEventListener('pointerdown', (event) => {
 
 dom.canvas.addEventListener('mousemove', (event) => updateMouseWorldCoords(event.clientX, event.clientY));
 window.addEventListener('pointermove', (event) => {
-  if (heldChannelSlot !== null || state.isAimingArc || state.isAimingWall) {
+  if (
+    event.target === dom.canvas
+    || heldChannelSlot !== null
+    || state.isAimingArc
+    || state.isAimingWall
+    || state.isShielding
+    || state.isChargingCircle
+  ) {
     updateMouseWorldCoords(event.clientX, event.clientY);
-    if (heldChannelSlot && (event.buttons & SLOT_TO_BUTTON_MASK[heldChannelSlot]) === 0) stopHeldChannels();
+  }
+  if (heldChannelSlot && (event.buttons & SLOT_TO_BUTTON_MASK[heldChannelSlot]) === 0) {
+    stopHeldChannels();
   }
 });
 window.addEventListener('pointerup', (event) => {
