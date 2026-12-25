@@ -50,17 +50,19 @@ export function buildPeerOptions(mode = 'p2p', turnUser = '', turnPass = '') {
   if (mode === 'turn') {
     const username = String(turnUser || '').trim();
     const credential = String(turnPass || '').trim();
-    if (username && credential) {
-      options.config = {
-        iceServers: [
-          { urls: 'stun:stun.relay.metered.ca:80' },
-          { urls: 'turn:global.relay.metered.ca:80', username, credential },
-          { urls: 'turn:global.relay.metered.ca:80?transport=tcp', username, credential },
-          { urls: 'turn:global.relay.metered.ca:443', username, credential },
-          { urls: 'turns:global.relay.metered.ca:443?transport=tcp', username, credential }
-        ]
-      };
+    if (!username || !credential) {
+      throw new Error('Enter TURN Login and Password before connecting in TURN Relay mode.');
     }
+    options.config = {
+      iceTransportPolicy: 'relay',
+      iceServers: [
+        { urls: 'stun:stun.relay.metered.ca:80' },
+        { urls: 'turn:global.relay.metered.ca:80', username, credential },
+        { urls: 'turn:global.relay.metered.ca:80?transport=tcp', username, credential },
+        { urls: 'turn:global.relay.metered.ca:443', username, credential },
+        { urls: 'turns:global.relay.metered.ca:443?transport=tcp', username, credential }
+      ]
+    };
   }
 
   return options;

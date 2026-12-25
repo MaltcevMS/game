@@ -23,6 +23,17 @@ function resetSession() {
   });
 }
 
+function hasValidTurnCredentials() {
+  if (getConnectionMode() !== 'turn') return true;
+  const user = dom.turnUserInput?.value.trim() || '';
+  const pass = dom.turnPassInput?.value.trim() || '';
+  if (!user || !pass) {
+    setStatus('Please enter TURN Login and Password for TURN Relay mode.');
+    return false;
+  }
+  return true;
+}
+
 function getTargetRoomId() {
   const sanitized = dom.joinInput.value.trim().replace(/[^a-zA-Z0-9_-]/g, '');
   const roomId = sanitized || 'Arena1';
@@ -41,6 +52,7 @@ async function copyRoomCodeToClipboard(code) {
 }
 
 export async function startHosting(preferredRoomId) {
+  if (!hasValidTurnCredentials()) return;
   if (!(await ensurePeerJsLoaded())) {
     setStatus('Could not load multiplayer. Check your internet connection.');
     return;
@@ -53,7 +65,7 @@ export async function startHosting(preferredRoomId) {
 
   currentPeer.on('open', async (id) => {
     state.isHost = true;
-    const modeNote = getConnectionMode() === 'turn' ? 'TURN relay ready.' : 'Peer-to-peer mode.';
+    const modeNote = getConnectionMode() === 'turn' ? 'TURN server connection.' : 'Peer-to-peer connection.';
     if (hostInitialized) {
       setStatus(`Hosting "${id}" (${state.players.size} players). ${modeNote}`);
       return;
@@ -89,8 +101,8 @@ export async function startHosting(preferredRoomId) {
     }
   });
 }
-
 export async function startHostOrJoin() {
+  if (!hasValidTurnCredentials()) return;
   if (!(await ensurePeerJsLoaded())) {
     setStatus('Could not load multiplayer. Check your internet connection.');
     return;
@@ -179,4 +191,3 @@ export async function startHostOrJoin() {
     resetSession();
   });
 }
-
