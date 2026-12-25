@@ -94,8 +94,14 @@ export function setConnectionMode(mode) {
   const isTurn = connectionMode === 'turn';
   dom.modeP2pBtn?.setAttribute('aria-pressed', String(!isTurn));
   dom.modeTurnBtn?.setAttribute('aria-pressed', String(isTurn));
-  if (dom.turnUserRow) dom.turnUserRow.hidden = !isTurn;
-  if (dom.turnPassRow) dom.turnPassRow.hidden = !isTurn;
+  if (dom.turnUserRow) {
+    dom.turnUserRow.hidden = !isTurn;
+    dom.turnUserRow.style.display = isTurn ? '' : 'none';
+  }
+  if (dom.turnPassRow) {
+    dom.turnPassRow.hidden = !isTurn;
+    dom.turnPassRow.style.display = isTurn ? '' : 'none';
+  }
 }
 
 export function setNetworkUiLocked(locked) {
