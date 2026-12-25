@@ -896,3 +896,40 @@ canvas {
   padding: 12px 20px 16px;
   border-top: 1px solid #263147;
 }
+.elemental-power-columns {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-left: 12px;
+  pointer-events: none;
+}
+
+.power-column {
+  position: relative;
+  width: 24px;
+  height: 58px;
+  border: 2px solid #94a3b8;
+  background: rgba(15, 23, 42, 0.88);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.power-column-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 100%;
+  transition: height 60ms linear;
+}
+
+.power-column-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 700 11px system-ui, sans-serif;
+  color: #f8fafc;
+  text-shadow: 0 1px 2px #0f172a;
+}

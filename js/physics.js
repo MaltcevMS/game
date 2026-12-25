@@ -3,6 +3,7 @@ import { state, isPetrified } from './state.js';
 import { getActiveScene, resolveSceneObstacleCollisions } from './scenes/scene-manager.js';
 import { getActiveBuffElement } from './spells/self-buffs.js';
 import { getChargeSpeedMultiplier } from './spells/elemental-charge.js';
+import { createPowerPools, regeneratePlayerPower } from './elemental-power.js';
 
 export { updateLocalBeamState, computeBeams, updateBeams } from './spells/elemental-beam.js';
 
@@ -23,6 +24,7 @@ export function createPlayer(id) {
     y: spawn.y,
     angle: 0,
     hp: 10,
+    power: createPowerPools(),
     deadUntil: 0,
     petrifiedUntil: 0,
     hitUntil: 0,
@@ -38,6 +40,10 @@ export function createPlayer(id) {
 }
 
 export function updatePlayer(deltaSeconds, now) {
+  for (const p of state.players.values()) {
+    regeneratePlayerPower(p, deltaSeconds);
+  }
+
   const player = state.players.get(state.myId);
   if (!player) return;
   const scene = getActiveScene();

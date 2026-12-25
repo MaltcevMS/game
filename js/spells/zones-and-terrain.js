@@ -3,6 +3,7 @@ import { state, isPetrified } from '../state.js';
 import { getActiveScene } from '../scenes/scene-manager.js';
 import { dealSpellDamage, applyElementStatus } from './status-effects.js';
 import { damagePvpPlayer } from '../scenes/pvp-arena.js';
+import { computeSpellCost, spendPower, drawSpellCostTag } from '../elemental-power.js';
 
 const WALL_COOLDOWN_MS = 1200;
 const WALL_DURATION_MS = 6000;
@@ -58,6 +59,11 @@ export function computeWallPillarPoints(centerX, centerY, angle, mode = WALL_MOD
 export function spawnWall(player, element, x, y, now = performance.now(), angle = null, mode = WALL_MODE_DEFAULT) {
   if (!player || isPetrified(player, now) || !Object.hasOwn(ELEMENT_COLORS, element)) return false;
   if (now - (player.lastWallAt ?? -Infinity) < WALL_COOLDOWN_MS) return false;
+
+  const dist = Math.hypot(x - player.x, y - player.y);
+  const cost = computeSpellCost('elemental-wall', { dist, wallMode: mode });
+  if (!player.isDummy && !spendPower(player, element, cost)) return false;
+
   player.lastWallAt = now;
 
   const scene = getActiveScene();
@@ -155,9 +161,11 @@ export function updateZonesAndTerrain(now) {
 }
 
 export function drawWallPreview(ctx, casterX, casterY, targetX, targetY, element, mode = WALL_MODE_DEFAULT) {
+  const dist = Math.hypot(targetX - casterX, targetY - casterY);
   const angle = Math.atan2(targetY - casterY, targetX - casterX);
   const points = computeWallPillarPoints(targetX, targetY, angle, mode);
   const color = ELEMENT_COLORS[element] || '#ef4444';
+  const verticalSpan = mode === 'circle' ? RING_RADIUS : 22;
 
   ctx.save();
   ctx.globalAlpha = 0.45;
@@ -176,8 +184,11 @@ export function drawWallPreview(ctx, casterX, casterY, targetX, targetY, element
   ctx.font = '700 12px system-ui, sans-serif';
   ctx.textAlign = 'center';
   const label = mode === 'circle' ? 'Ring (8)' : `${mode} Pillars`;
-  ctx.fillText(label, targetX, targetY - (mode === 'circle' ? RING_RADIUS : 22) - 8);
+  ctx.fillText(label, targetX, targetY - verticalSpan - 8);
   ctx.restore();
+
+  const cost = computeSpellCost('elemental-wall', { dist, wallMode: mode });
+  drawSpellCostTag(ctx, targetX, targetY + verticalSpan + 8, element, cost);
 }
 
 export function drawZonesAndTerrain(ctx, now) {

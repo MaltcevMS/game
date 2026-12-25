@@ -12,6 +12,7 @@ import { castElementalBuff } from './spells/self-buffs.js';
 import { spawnWall, updateZonesAndTerrain, stepWallMode } from './spells/zones-and-terrain.js';
 import { updateStatuses } from './spells/status-effects.js';
 import { updateDummies } from './dummy-players.js';
+import { renderPowerPoolsUi, computeSpellCost, spendPower } from './elemental-power.js';
 import {
   dom, fitArena, setMenuOpen, selectElement, setElementSelectionLocked,
   renderSceneExplorer, setSceneExplorerVisible, setOnSceneSelect, initUiEvents,
@@ -384,6 +385,17 @@ function frame(now) {
   updateFloatingDamage(now);
   updateLocalBeamState(now);
   updateBeams(now);
+
+  if (state.isBeaming) {
+    const localPlayer = state.players.get(state.myId);
+    const triple = state.keys.has('ShiftLeft') || state.keys.has('ShiftRight');
+    const drain = computeSpellCost('elemental-beam', { triple }) * deltaSeconds;
+    if (localPlayer && !spendPower(localPlayer, state.selectedElement, drain)) {
+      stopHeldChannels();
+    }
+  }
+
+  renderPowerPoolsUi();
   renderBottomHud();
   renderFrame(ctx, dom.canvas, now);
 

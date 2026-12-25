@@ -8,6 +8,7 @@ import { computeBeams } from './elemental-beam.js';
 import { dealSpellDamage, applyElementStatus } from './status-effects.js';
 import { damagePvpPlayer, hitPvpPropAt } from '../scenes/pvp-arena.js';
 import { destroyIceWallAt } from './zones-and-terrain.js';
+import { computeSpellCost, spendPower } from '../elemental-power.js';
 
 const CHARGE_MIN_RADIUS = PLAYER_SIZE * 0.75;
 const CHARGE_MAX_RADIUS = 118;
@@ -38,6 +39,7 @@ export function getChargeSpeedMultiplier(player) {
 export function startElementalCharge(player, element, now = performance.now()) {
   if (!player || isPetrified(player, now) || player.deadUntil > now) return false;
   if (!Object.hasOwn(ELEMENT_COLORS, element)) return false;
+  if (!player.isDummy && !spendPower(player, element, 5)) return false;
 
   player.activeCharge = {
     ownerId: player.id,
@@ -125,7 +127,6 @@ export function releaseElementalCharge(player, now = performance.now()) {
     if (el !== primary) extraChargeSum += Math.max(0, Math.min(100, pct)) / 100;
   }
 
-  // 0% primary = 0.5x ARC_SPEED; 100% primary = 1.0x ARC_SPEED; each extra element adds +0.5x * (pct/100)
   const waveSpeed = ARC_SPEED * (0.5 + 0.5 * primaryRatio + 0.5 * extraChargeSum);
   const startRadius = PLAYER_SIZE * 0.6;
   const maxRadius = WAVE_MIN_RADIUS
@@ -156,7 +157,6 @@ export function releaseElementalCharge(player, now = performance.now()) {
 
   return true;
 }
-
 function applyChargeWaveHits(wave, currentRadius, now) {
   if (state.hostConn) return;
   const scene = getActiveScene();
@@ -198,6 +198,8 @@ function applyChargeWaveHits(wave, currentRadius, now) {
 }
 
 export function updateElementalCharge(deltaSeconds, now) {
+  const drainRate = computeSpellCost('elemental-charge');
+
   for (const player of state.players.values()) {
     const charge = player.activeCharge;
     if (!charge) continue;
@@ -207,11 +209,16 @@ export function updateElementalCharge(deltaSeconds, now) {
       continue;
     }
 
+    const primary = charge.primaryElement;
+    if (!player.isDummy && !spendPower(player, primary, drainRate * deltaSeconds)) {
+      releaseElementalCharge(player, now);
+      continue;
+    }
+
     charge.elapsed += deltaSeconds;
     const growT = Math.min(1, charge.elapsed / CHARGE_GROW_SEC);
     charge.radius = CHARGE_MIN_RADIUS + (CHARGE_MAX_RADIUS - CHARGE_MIN_RADIUS) * growT;
 
-    const primary = charge.primaryElement;
     charge.charges[primary] = Math.min(
       100,
       (charge.charges[primary] || 0) + BASE_CHARGE_RATE * charge.speedMult * deltaSeconds
@@ -241,39 +248,60 @@ export function drawElementalCharge(ctx, now) {
 
     const pulse = 1 + Math.sin(now / 85) * 0.035;
     const r = charge.radius * pulse;
-    const primaryColor = ELEMENT_COLORS[charge.primaryElement] || '#ef4444';
+    const primary = charge.primaryElement;
+    const primaryColor = ELEMENT_COLORS[primary] || '#ef4444';
 
     const entries = Object.entries(charge.charges)
-      .filter(([el, pct]) => el === charge.primaryElement || pct > 0)
-      .sort((a, b) => (a[0] === charge.primaryElement ? -1 : b[0] === charge.primaryElement ? 1 : b[1] - a[1]));
+      .filter(([el, pct]) => el === primary || pct > 0)
+      .sort((a, b) => (a[0] === primary ? -1 : b[0] === primary ? 1 : b[1] - a[1]));
+
+    const count = Math.max(1, entries.length);
+    const maxSharePerSecondary = (Math.PI * 2) / count;
+    let secondaryTotalAngle = 0;
+
+    const slices = entries.map(([el, pct]) => {
+      const ratio = Math.max(0, Math.min(1, pct / 100));
+      if (el === primary) return { el, pct, ratio, angle: 0 };
+      const angle = maxSharePerSecondary * ratio;
+      secondaryTotalAngle += angle;
+      return { el, pct, ratio, angle };
+    });
+
+    const remainingAngle = Math.max(0, Math.PI * 2 - secondaryTotalAngle);
+    const primarySlice = slices.find((s) => s.el === primary);
+    if (primarySlice) primarySlice.angle = remainingAngle * primarySlice.ratio;
 
     ctx.save();
-    ctx.globalAlpha = 0.22;
+    ctx.globalAlpha = 0.14;
     ctx.fillStyle = primaryColor;
     ctx.beginPath();
     ctx.arc(player.x, player.y, r, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.globalAlpha = 0.9;
+    ctx.globalAlpha = 0.85;
     ctx.strokeStyle = primaryColor;
-    ctx.lineWidth = 3.5;
+    ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.arc(player.x, player.y, r, 0, Math.PI * 2);
     ctx.stroke();
 
-    const count = Math.max(1, entries.length);
-    const slotAngle = (Math.PI * 2) / count;
-    let cursorAngle = -Math.PI / 2;
+    const bottomCenter = Math.PI / 2;
+    let cursorAngle = bottomCenter - secondaryTotalAngle / 2;
+    const orderedSlices = [
+      ...slices.filter((s) => s.el !== primary),
+      ...slices.filter((s) => s.el === primary)
+    ];
 
-    for (const [el, pct] of entries) {
-      const color = ELEMENT_COLORS[el] || '#f8fafc';
-      const wedgeAngle = slotAngle * Math.max(0.02, Math.min(1, pct / 100));
+    for (const slice of orderedSlices) {
+      if (slice.angle <= 0.005) continue;
+      const color = ELEMENT_COLORS[slice.el] || '#f8fafc';
+      const isPrimary = slice.el === primary;
 
-      ctx.globalAlpha = el === charge.primaryElement ? 0.26 : 0.44;
+      ctx.globalAlpha = isPrimary ? 0.34 : 0.48;
       ctx.fillStyle = color;
       ctx.beginPath();
       ctx.moveTo(player.x, player.y);
-      ctx.arc(player.x, player.y, r, cursorAngle, cursorAngle + wedgeAngle);
+      ctx.arc(player.x, player.y, r, cursorAngle, cursorAngle + slice.angle);
       ctx.closePath();
       ctx.fill();
 
@@ -281,11 +309,11 @@ export function drawElementalCharge(ctx, now) {
       ctx.strokeStyle = color;
       ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.arc(player.x, player.y, r, cursorAngle, cursorAngle + wedgeAngle);
+      ctx.arc(player.x, player.y, r, cursorAngle, cursorAngle + slice.angle);
       ctx.stroke();
 
-      const midAngle = cursorAngle + wedgeAngle / 2;
-      const labelDist = el === charge.primaryElement && count > 1 ? r * 0.48 : r * 0.64;
+      const midAngle = cursorAngle + slice.angle / 2;
+      const labelDist = isPrimary ? r * 0.48 : r * 0.68;
       const lx = player.x + Math.cos(midAngle) * labelDist;
       const ly = player.y + Math.sin(midAngle) * labelDist;
 
@@ -295,11 +323,11 @@ export function drawElementalCharge(ctx, now) {
       ctx.textBaseline = 'middle';
       ctx.strokeStyle = '#0f172a';
       ctx.lineWidth = 3;
-      ctx.strokeText(`${Math.round(pct)}%`, lx, ly);
+      ctx.strokeText(`${Math.round(slice.pct)}%`, lx, ly);
       ctx.fillStyle = color;
-      ctx.fillText(`${Math.round(pct)}%`, lx, ly);
+      ctx.fillText(`${Math.round(slice.pct)}%`, lx, ly);
 
-      cursorAngle += wedgeAngle;
+      cursorAngle += slice.angle;
     }
 
     ctx.restore();
@@ -328,4 +356,3 @@ export function drawElementalCharge(ctx, now) {
     ctx.restore();
   }
 }
-

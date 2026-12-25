@@ -2,6 +2,7 @@ import {
   SHIELD_RADIUS, SHIELD_HALF_ANGLE, SHIELD_DURATION_MS, SHIELD_COOLDOWN_MS, ELEMENT_COLORS
 } from '../config.js';
 import { state, isPetrified } from '../state.js';
+import { computeSpellCost, spendPower } from '../elemental-power.js';
 
 function normalizeAngle(a) {
   while (a > Math.PI) a -= Math.PI * 2;
@@ -17,6 +18,9 @@ export function canCastShield(player, now = performance.now()) {
 export function spawnShield(player, element, now = performance.now()) {
   if (!player || !Object.hasOwn(ELEMENT_COLORS, element)) return false;
   if (!canCastShield(player, now)) return false;
+
+  const cost = computeSpellCost('elemental-shield');
+  if (!player.isDummy && !spendPower(player, element, cost)) return false;
 
   player.lastShieldAt = now;
   state.shields.set(player.id, {

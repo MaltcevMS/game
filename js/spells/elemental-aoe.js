@@ -4,6 +4,7 @@ import { getActiveScene } from '../scenes/scene-manager.js';
 import { dealSpellDamage, applyElementStatus } from './status-effects.js';
 import { damagePvpPlayer, hitPvpPropAt } from '../scenes/pvp-arena.js';
 import { destroyIceWallAt } from './zones-and-terrain.js';
+import { computeSpellCost, spendPower } from '../elemental-power.js';
 
 export function canCastAoe(player, now = performance.now()) {
   if (!player || isPetrified(player, now)) return false;
@@ -27,6 +28,9 @@ export function spawnAoe(
   const scene = getActiveScene();
   const clampedX = Math.max(0, Math.min(scene.width, x));
   const clampedY = Math.max(0, Math.min(scene.height, y));
+  const dist = Math.hypot(clampedX - player.x, clampedY - player.y);
+  const cost = computeSpellCost('elemental-aoe', { dist });
+  if (!player.isDummy && !spendPower(player, element, cost)) return false;
 
   player.lastAoeAt = now;
   player.angle = Math.atan2(clampedY - player.y, clampedX - player.x);

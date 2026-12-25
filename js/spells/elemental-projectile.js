@@ -7,6 +7,7 @@ import { state } from '../state.js';
 import { getActiveScene } from '../scenes/scene-manager.js';
 import { damagePvpPlayer, hitPvpPropAt } from '../scenes/pvp-arena.js';
 import { destroyIceWallAt } from './zones-and-terrain.js';
+import { computeSpellCost, spendPower, drawSpellCostTag } from '../elemental-power.js';
 
 export const ARC_CURVE_MIN = 0.0;
 export const ARC_CURVE_MAX = 1.0;
@@ -173,9 +174,14 @@ export function spawnElementalProjectile(
 ) {
   if (!player || !Object.hasOwn(ELEMENT_COLORS, element)) return false;
   if (now - (lastCastAt.get(player.id) || 0) < ARC_COOLDOWN_MS) return false;
-  lastCastAt.set(player.id, now);
 
   const clamped = clampArcTarget(player.x, player.y, rawTargetX, rawTargetY);
+  const dist = Math.hypot(clamped.x - player.x, clamped.y - player.y);
+  const cost = computeSpellCost('elemental-projectile', { dist, curve, burst });
+  if (!player.isDummy && !spendPower(player, element, cost)) return false;
+
+  lastCastAt.set(player.id, now);
+
   if (!burst) {
     createArcEntity(player.id, element, player.x, player.y, clamped.x, clamped.y, curve, false, 0);
     return true;
@@ -183,7 +189,6 @@ export function spawnElementalProjectile(
 
   const dx = clamped.x - player.x;
   const dy = clamped.y - player.y;
-  const dist = Math.hypot(dx, dy);
   const baseAngle = Math.atan2(dy, dx);
 
   for (let i = 0; i < BURST_COUNT; i++) {
@@ -385,7 +390,7 @@ export function updateArcProjectiles(deltaSeconds, now) {
   }
 }
 
-export function drawArcTrajectory(ctx, startX, startY, rawTargetX, rawTargetY, curve, isBurst = false) {
+export function drawArcTrajectory(ctx, startX, startY, rawTargetX, rawTargetY, curve, isBurst = false, element = state.selectedElement) {
   const target = clampArcTarget(startX, startY, rawTargetX, rawTargetY);
   const normCurve = normalizeArcCurve(curve);
   const segments = 36;
@@ -427,6 +432,9 @@ export function drawArcTrajectory(ctx, startX, startY, rawTargetX, rawTargetY, c
   ctx.textAlign = 'center';
   ctx.fillText(label, target.x, target.y - ARC_IMPACT_RADIUS - 8);
   ctx.restore();
+
+  const cost = computeSpellCost('elemental-projectile', { dist, curve: normCurve, burst: isBurst });
+  drawSpellCostTag(ctx, target.x, target.y + ARC_IMPACT_RADIUS + 8, element, cost);
 }
 
 export function drawArcProjectiles(ctx) {

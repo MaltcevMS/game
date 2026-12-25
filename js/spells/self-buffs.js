@@ -1,5 +1,6 @@
 import { PLAYER_SIZE, ELEMENT_COLORS } from '../config.js';
 import { state, isPetrified } from '../state.js';
+import { computeSpellCost, spendPower } from '../elemental-power.js';
 
 const BUFF_COOLDOWN_MS = 2500;
 const BUFF_DURATION_MS = 4000;
@@ -7,6 +8,9 @@ const BUFF_DURATION_MS = 4000;
 export function castElementalBuff(player, element, now = performance.now()) {
   if (!player || isPetrified(player, now) || !Object.hasOwn(ELEMENT_COLORS, element)) return false;
   if (now - (player.lastBuffAt ?? -Infinity) < BUFF_COOLDOWN_MS) return false;
+  const cost = computeSpellCost('elemental-buff');
+  if (!player.isDummy && !spendPower(player, element, cost)) return false;
+
   player.lastBuffAt = now;
   player.activeBuff = {
     element,

@@ -2,6 +2,7 @@ import { PLAYER_SIZE, PLAYER_HIT_RADIUS, BLINK_MAX_RANGE, BLINK_COOLDOWN_MS, ELE
 import { state, isPetrified } from '../state.js';
 import { getActiveScene, resolveSceneObstacleCollisions } from '../scenes/scene-manager.js';
 import { spawnAoe } from './elemental-aoe.js';
+import { computeSpellCost, spendPower } from '../elemental-power.js';
 
 export function canCastBlink(player, now = performance.now()) {
   if (!player || isPetrified(player, now)) return false;
@@ -20,6 +21,9 @@ export function castBlink(player, element, targetX, targetY, now = performance.n
   const angle = dist > 0.001 ? Math.atan2(dy, dx) : player.angle;
   const stepDist = Math.min(dist, BLINK_MAX_RANGE);
 
+  const cost = computeSpellCost('elemental-blink', { dist: stepDist });
+  if (!player.isDummy && !spendPower(player, element, cost)) return false;
+
   const oldX = player.x;
   const oldY = player.y;
 
@@ -35,11 +39,14 @@ export function castBlink(player, element, targetX, targetY, now = performance.n
   }
 
   const prevAoeAt = player.lastAoeAt;
+  const wasDummy = player.isDummy;
+  player.isDummy = true;
   player.lastAoeAt = -Infinity;
   spawnAoe(player, element, oldX, oldY, now, 34, 280);
   player.lastAoeAt = -Infinity;
   spawnAoe(player, element, player.x, player.y, now, 42, 320);
   player.lastAoeAt = prevAoeAt;
+  player.isDummy = wasDummy;
 
   return true;
 }
