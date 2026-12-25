@@ -1,95 +1,105 @@
-import { PLAYER_HIT_RADIUS, PLAYER_SIZE } from '../config.js';
+import { CANVAS_WIDTH, CANVAS_HEIGHT, PLAYER_SIZE, PLAYER_HIT_RADIUS } from '../config.js';
 import { state } from '../state.js';
-import { arenaScene } from './arena-scene.js';
-import { gorgonaScene } from './gorgona-scene.js';
-import { radialStrikeScene } from './vortex-scene.js';
-import { dummyRoomScene } from './dummy-room.js';
+import { arenaScene } from './arena.js';
+import { forestScene } from './forest.js';
+import { obsidianScene } from './obsidian.js';
+import { sandboxScene } from './sandbox.js';
 import { pvpArenaScene } from './pvp-arena.js';
+import { beaconRoomScene } from './beacon-room.js';
 
-export const SCENES = Object.freeze([gorgonaScene, radialStrikeScene, arenaScene, dummyRoomScene, pvpArenaScene]);
+export const SCENES = [
+  arenaScene,
+  forestScene,
+  obsidianScene,
+  sandboxScene,
+  pvpArenaScene,
+  beaconRoomScene
+];
+
 const SCENE_MAP = new Map(SCENES.map((scene) => [scene.id, scene]));
+let currentScene = arenaScene;
 
-export function syncSceneUrl(sceneId) {
-  const url = new URL(window.location.href);
-  url.searchParams.set('scene', sceneId);
-  window.history.replaceState(null, '', url);
+export function getActiveScene() {
+  return currentScene;
 }
 
 export function getInitialSceneId() {
-  const requested = new URLSearchParams(window.location.search).get('scene');
-  return requested && SCENE_MAP.has(requested) ? requested : 'arena';
+  const param = new URLSearchParams(window.location.search).get('scene');
+  return SCENE_MAP.has(param) ? param : arenaScene.id;
 }
 
-export function getActiveScene() {
-  return SCENE_MAP.get(state.activeSceneId) || arenaScene;
-}
-
-export function resolveSceneObstacleCollisions(entity, entityRadius = PLAYER_HIT_RADIUS) {
-  for (const obs of getActiveScene().obstacles) {
+export function resolveSceneObstacleCollisions(entity, hitRadius) {
+  for (const obs of currentScene.obstacles || []) {
     const dx = entity.x - obs.x;
     const dy = entity.y - obs.y;
     const dist = Math.hypot(dx, dy);
-    const minDist = entityRadius + obs.radius;
-    if (minDist > dist) {
-      if (dist > 0) {
-        entity.x = obs.x + (dx / dist) * minDist;
-        entity.y = obs.y + (dy / dist) * minDist;
-      } else {
-        entity.x = obs.x + minDist;
-      }
+    const minDist = hitRadius + obs.radius;
+    if (dist < minDist) {
+      const nx = dist > 0.001 ? dx / dist : 1;
+      const ny = dist > 0.001 ? dy / dist : 0;
+      entity.x = obs.x + nx * minDist;
+      entity.y = obs.y + ny * minDist;
     }
   }
 }
 
 export function applyScene(sceneId) {
-  if (!SCENE_MAP.has(sceneId)) return false;
-  state.activeSceneId = sceneId;
-  syncSceneUrl(sceneId);
+  const next = SCENE_MAP.get(sceneId);
+  if (!next) return false;
+  currentScene = next;
+  state.activeSceneId = next.id;
+  if (typeof next.onEnter === 'function') next.onEnter();
+
+  const url = new URL(window.location.href);
+  if (next.id === arenaScene.id) url.searchParams.delete('scene');
+  else url.searchParams.set('scene', next.id);
+  window.history.replaceState({}, '', url);
   return true;
 }
 
-export function resetPlayersForScene(onResetUi) {
-  const now = performance.now();
-  const scene = getActiveScene();
-  state.chargeStartedAt = null;
-  if (onResetUi) onResetUi();
+export function resetPlayersForScene(onResetLocalState) {
   state.projectiles.clear();
   state.aoes.clear();
   state.arcProjectiles.clear();
-  state.bouncingOrbs.clear();
-  state.returningProjectiles.clear();
-  state.cones.clear();
-  state.waves.clear();
+  state.chargeWaves.clear();
   state.shields.clear();
+  state.walls.clear();
   state.floatingDamage.clear();
-  scene.onEnter(now);
+  state.chargeStartedAt = null;
+  state.isBeaming = false;
+  state.hasAuthoritativePlayerState = false;
+  if (onResetLocalState) onResetLocalState();
 
-  const orderedPlayers = Array.from(state.players.values());
-  const bossRadius = scene.boss?.radius ?? 45;
-  orderedPlayers.forEach((player, index) => {
-    if (typeof scene.getSpawnPoint === 'function') {
-      const pt = scene.getSpawnPoint(index);
-      player.x = pt.x;
-      player.y = pt.y;
-    } else {
-      const angle = (Math.PI * 2 * index) / Math.max(orderedPlayers.length, 1);
-      const distance = bossRadius + PLAYER_HIT_RADIUS + PLAYER_SIZE;
-      player.x = scene.width / 2 + Math.cos(angle) * distance;
-      player.y = scene.height / 2 + Math.sin(angle) * distance;
-    }
-    resolveSceneObstacleCollisions(player, PLAYER_HIT_RADIUS);
+  let index = 0;
+  for (const player of state.players.values()) {
+    const spawn = typeof currentScene.getSpawnPoint === 'function'
+      ? currentScene.getSpawnPoint(index)
+      : {
+        x: Math.min(currentScene.width - PLAYER_SIZE, 140 + (index % 4) * 55),
+        y: Math.min(currentScene.height - PLAYER_SIZE, currentScene.height / 2 + (index - 1) * 55)
+      };
+    player.x = spawn.x;
+    player.y = spawn.y;
     player.hp = 10;
     player.deadUntil = 0;
     player.petrifiedUntil = 0;
     player.hitUntil = 0;
-    player.comboElements = [];
+    player.knockbackVx = 0;
+    player.knockbackVy = 0;
+    player.pushedUntil = 0;
     player.isCharging = false;
     player.chargeRatio = 0;
-  });
+    player.comboElements = [];
+    player.isBeaming = false;
+    player.activeCharge = null;
+    player.activeBuff = null;
+    resolveSceneObstacleCollisions(player, PLAYER_HIT_RADIUS);
+    index++;
+  }
 
-  const localPlayer = state.players.get(state.myId);
-  if (localPlayer) {
-    state.camera.x = localPlayer.x;
-    state.camera.y = localPlayer.y;
+  const local = state.players.get(state.myId);
+  if (local) {
+    state.camera.x = currentScene.useCamera ? local.x : CANVAS_WIDTH / 2;
+    state.camera.y = currentScene.useCamera ? local.y : CANVAS_HEIGHT / 2;
   }
 }
