@@ -1,8 +1,10 @@
 import { ELEMENT_COLORS, PLAYER_COLORS, PLAYER_SIZE, PLAYER_HIT_RADIUS } from '../config.js';
 import { state } from '../state.js';
 import { getActiveScene, applyScene, resetPlayersForScene, resolveSceneObstacleCollisions } from '../scenes/scene-manager.js';
+import { resolveBridgeRiverWalkBarrier } from '../scenes/pvp-arena.js';
 import { createPlayer } from '../physics.js';
 import { ARC_CURVE_DEFAULT, normalizeArcCurve } from '../spells/elemental-projectile.js';
+import { computeSpellCost, spendPower } from '../elemental-power.js';
 import { castSpellOnHost } from './spell-dispatch.js';
 import { getWorldState } from './world-sync.js';
 import { send } from './peer-manager.js';
@@ -38,6 +40,9 @@ function acceptPlayerState(playerId, message) {
   if (typeof message.name === 'string') player.name = message.name.trim().slice(0, 16);
   if (PLAYER_COLORS.includes(message.color)) player.color = message.color;
   const now = performance.now();
+  const dt = player.lastNetStateAt ? Math.min(0.2, Math.max(0, (now - player.lastNetStateAt) / 1000)) : 0;
+  player.lastNetStateAt = now;
+
   if (player.petrifiedUntil > now || player.deadUntil > now) {
     player.isBeaming = false;
     player.isAimingArc = false;
@@ -56,11 +61,22 @@ function acceptPlayerState(playerId, message) {
     : ARC_CURVE_DEFAULT;
 
   if (Object.hasOwn(ELEMENT_COLORS, message.beamElement)) player.beamElement = message.beamElement;
-  if (typeof message.isBeaming === 'boolean') player.isBeaming = message.isBeaming;
+  player.beamStraight = message.beamStraight === true;
+  player.beamTriple = message.beamTriple === true;
+  if (message.isBeaming === true) {
+    const drain = computeSpellCost('elemental-beam', { triple: player.beamTriple }) * dt;
+    player.isBeaming = spendPower(player, player.beamElement, drain);
+  } else {
+    player.isBeaming = false;
+  }
+
   player.angle = message.angle;
   const scene = getActiveScene();
+  const prevX = player.x;
+  const prevY = player.y;
   player.x = Math.max(PLAYER_SIZE / 2, Math.min(scene.width - PLAYER_SIZE / 2, message.x));
   player.y = Math.max(PLAYER_SIZE / 2, Math.min(scene.height - PLAYER_SIZE / 2, message.y));
+  resolveBridgeRiverWalkBarrier(prevX, prevY, player);
   resolveSceneObstacleCollisions(player, PLAYER_HIT_RADIUS);
 }
 

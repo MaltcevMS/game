@@ -21,6 +21,11 @@ export function getWorldState() {
       y: p.y,
       angle: p.angle,
       hp: p.hp,
+      power: p.power ? {
+        fire: Math.round(p.power.fire * 10) / 10,
+        water: Math.round(p.power.water * 10) / 10,
+        earth: Math.round(p.power.earth * 10) / 10
+      } : null,
       deadFor: Math.max(0, (p.deadUntil || 0) - now),
       petrifiedFor: Math.max(0, p.petrifiedUntil - now),
       hitFor: Math.max(0, p.hitUntil - now),
@@ -33,7 +38,13 @@ export function getWorldState() {
       beamStraight: Boolean(p.beamStraight),
       beamTriple: Boolean(p.beamTriple),
       buffElement: p.activeBuff && p.activeBuff.until > now ? p.activeBuff.element : null,
-      buffFor: p.activeBuff && p.activeBuff.until > now ? p.activeBuff.until - now : 0
+      buffFor: p.activeBuff && p.activeBuff.until > now ? p.activeBuff.until - now : 0,
+      activeCharge: p.activeCharge ? {
+        primaryElement: p.activeCharge.primaryElement,
+        radius: p.activeCharge.radius,
+        elapsed: p.activeCharge.elapsed,
+        charges: { ...p.activeCharge.charges }
+      } : null
     })),
     aoes: Array.from(state.aoes.values(), (aoe) => ({
       id: aoe.id, ownerId: aoe.ownerId, element: aoe.element, x: aoe.x, y: aoe.y,
@@ -44,6 +55,11 @@ export function getWorldState() {
       id: arc.id, ownerId: arc.ownerId, element: arc.element,
       startX: arc.startX, startY: arc.startY, targetX: arc.targetX, targetY: arc.targetY,
       curve: arc.curve, x: arc.x, y: arc.y, elapsed: arc.elapsed, duration: arc.duration
+    })),
+    chargeWaves: Array.from(state.chargeWaves.values(), (w) => ({
+      id: w.id, ownerId: w.ownerId, element: w.element, x: w.x, y: w.y,
+      age: now - w.startTime, duration: w.duration,
+      startRadius: w.startRadius, maxRadius: w.maxRadius
     })),
     shields: Array.from(state.shields.values(), (s) => ({
       ownerId: s.ownerId, element: s.element, age: Math.max(0, now - s.startTime), duration: s.duration
@@ -58,7 +74,6 @@ export function getWorldState() {
     sceneState: scene.serialize(now)
   };
 }
-
 function syncBossHits(hits, now) {
   if (!Array.isArray(hits)) return;
   const activeIds = new Set();
@@ -77,6 +92,25 @@ function syncBossHits(hits, now) {
     if (!activeIds.has(id)) state.floatingDamage.delete(id);
   }
 }
+
+function hydrateActiveCharge(ownerId, raw) {
+  if (!raw || typeof raw !== 'object' || !Object.hasOwn(ELEMENT_COLORS, raw.primaryElement)) return null;
+  const charges = {};
+  for (const el of ELEMENT_ORDER) {
+    if (Number.isFinite(raw.charges?.[el]) && (el === raw.primaryElement || raw.charges[el] > 0)) {
+      charges[el] = Math.max(0, Math.min(100, raw.charges[el]));
+    }
+  }
+  return {
+    ownerId,
+    primaryElement: raw.primaryElement,
+    radius: Number.isFinite(raw.radius) ? raw.radius : 33,
+    elapsed: Number.isFinite(raw.elapsed) ? raw.elapsed : 0,
+    speedMult: 1,
+    charges
+  };
+}
+
 export function applyWorldState(message) {
   if (!message || message.type !== 'world' || !Array.isArray(message.players)) return;
   const sceneChanged = typeof message.sceneId === 'string'
@@ -84,6 +118,8 @@ export function applyWorldState(message) {
   if (sceneChanged) {
     renderSceneExplorer();
     state.isAimingArc = false;
+    state.isAimingWall = false;
+    state.isChargingCircle = false;
     state.isBeaming = false;
     setElementSelectionLocked(false);
   }
@@ -97,6 +133,7 @@ export function applyWorldState(message) {
     const activeBuff = Object.hasOwn(ELEMENT_COLORS, remote.buffElement) && remote.buffFor > 0
       ? { element: remote.buffElement, until: now + remote.buffFor }
       : null;
+    const activeCharge = hydrateActiveCharge(remote.id, remote.activeCharge);
 
     if (remote.id === state.myId) {
       const local = state.players.get(state.myId);
@@ -108,15 +145,29 @@ export function applyWorldState(message) {
           state.hasAuthoritativePlayerState = true;
         }
         local.hp = remote.hp;
+        if (remote.power && typeof remote.power === 'object') {
+          if (!local.power) local.power = { fire: 60, water: 60, earth: 60 };
+          for (const el of ELEMENT_ORDER) {
+            if (Number.isFinite(remote.power[el])) local.power[el] = remote.power[el];
+          }
+        }
         local.deadUntil = deadFor > 0 ? now + deadFor : 0;
         local.petrifiedUntil = now + petrifiedFor;
         local.hitUntil = now + hitFor;
         local.activeBuff = activeBuff;
+        if (activeCharge) {
+          local.activeCharge = activeCharge;
+        } else if (!state.isChargingCircle) {
+          local.activeCharge = null;
+        }
         if (petrifiedFor > 50 || deadFor > 0) {
           state.isAimingArc = false;
+          state.isAimingWall = false;
+          state.isChargingCircle = false;
           state.isBeaming = false;
           local.isAimingArc = false;
           local.isBeaming = false;
+          local.activeCharge = null;
           setElementSelectionLocked(false);
         }
       }
@@ -131,6 +182,7 @@ export function applyWorldState(message) {
       deadUntil: deadFor > 0 ? now + deadFor : 0,
       petrifiedUntil: now + petrifiedFor, hitUntil: now + hitFor,
       activeBuff,
+      activeCharge,
       isAimingArc: remote.isAimingArc === true,
       arcTargetX: Number.isFinite(remote.arcTargetX) ? remote.arcTargetX : remote.x,
       arcTargetY: Number.isFinite(remote.arcTargetY) ? remote.arcTargetY : remote.y,
@@ -141,7 +193,6 @@ export function applyWorldState(message) {
       beamTriple: remote.beamTriple === true
     });
   }
-
   for (const id of state.players.keys()) {
     if (id !== state.myId && !message.players.some((p) => p && p.id === id)) state.players.delete(id);
   }
@@ -178,6 +229,31 @@ export function applyWorldState(message) {
     }
     for (const id of state.arcProjectiles.keys()) {
       if (!activeIds.has(id)) state.arcProjectiles.delete(id);
+    }
+  }
+
+  if (Array.isArray(message.chargeWaves)) {
+    const activeIds = new Set();
+    for (const w of message.chargeWaves) {
+      if (!w || typeof w.id !== 'string' || !Object.hasOwn(ELEMENT_COLORS, w.element)) continue;
+      activeIds.add(w.id);
+      if (!state.chargeWaves.has(w.id)) {
+        state.chargeWaves.set(w.id, {
+          id: w.id,
+          ownerId: w.ownerId,
+          element: w.element,
+          x: w.x,
+          y: w.y,
+          startTime: now - (Number.isFinite(w.age) ? w.age : 0),
+          duration: w.duration || 500,
+          startRadius: w.startRadius || 26,
+          maxRadius: w.maxRadius || 240,
+          hitIds: new Set()
+        });
+      }
+    }
+    for (const id of state.chargeWaves.keys()) {
+      if (!activeIds.has(id)) state.chargeWaves.delete(id);
     }
   }
 
