@@ -2,6 +2,53 @@ import { ELEMENT_COLORS } from '../config.js';
 import { drawBossBody } from './base-boss.js';
 import { LINE_HALF_WIDTH } from './druid-abilities.js';
 
+function drawDruidHorns(ctx, boss) {
+  ctx.save();
+  ctx.translate(boss.x, boss.y);
+  ctx.rotate(boss.facingAngle);
+
+  const r = boss.radius;
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(1, side);
+
+    // Main curved antler branch
+    ctx.beginPath();
+    ctx.moveTo(4, r - 8);
+    ctx.bezierCurveTo(10, r + 14, -8, r + 26, -24, r + 22);
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 8;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    ctx.strokeStyle = '#d97706';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    // Forward tine
+    ctx.beginPath();
+    ctx.moveTo(4, r + 6);
+    ctx.quadraticCurveTo(18, r + 12, 22, r + 20);
+    ctx.strokeStyle = '#92400e';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Glowing nature-amber horn tip
+    ctx.beginPath();
+    ctx.arc(-24, r + 22, 3.2, 0, Math.PI * 2);
+    ctx.fillStyle = '#fef08a';
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
 export function drawDruidBoss(ctx, boss, now) {
   if (boss.shockwave) {
     const t = Math.min(1, (now - boss.shockwave.startTime) / boss.shockwave.chargeMs);
@@ -45,7 +92,6 @@ export function drawDruidBoss(ctx, boss, now) {
     }
     ctx.restore();
   }
-
   for (const ln of boss.lines) {
     const ratio = Math.min(1, (now - ln.startTime) / ln.delayMs);
     ctx.save();
@@ -93,6 +139,7 @@ export function drawDruidBoss(ctx, boss, now) {
     ctx.restore();
   }
 
+  drawDruidHorns(ctx, boss);
   const drawTarget = boss.hitUntil > now ? { ...boss, color: '#86efac' } : boss;
   drawBossBody(ctx, drawTarget, '#fef08a', Math.min(1, (now - boss.lastLineTime) / 10000));
 
