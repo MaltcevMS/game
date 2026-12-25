@@ -1,5 +1,5 @@
 import {
-  SHIELD_RADIUS, ELEMENT_COLORS, PROJECTILE_RADIUS, PLAYER_SIZE, PLAYER_HIT_RADIUS
+  SHIELD_RADIUS, SHIELD_DURATION_MS, ELEMENT_COLORS, PROJECTILE_RADIUS, PLAYER_SIZE, PLAYER_HIT_RADIUS
 } from '../config.js';
 import { state, isPetrified } from '../state.js';
 import { getActiveScene, resolveSceneObstacleCollisions } from '../scenes/scene-manager.js';
@@ -273,6 +273,13 @@ export function startShieldHold(player, element, mode = SHIELD_MODE_DEFAULT, now
   return true;
 }
 
+export function spawnShield(player, element, now = performance.now()) {
+  if (!startShieldHold(player, element, SHIELD_MODE_DEFAULT, now)) return false;
+  const shield = state.shields.get(player.id);
+  if (shield) shield.expiresAt = now + SHIELD_DURATION_MS;
+  return true;
+}
+
 export function stopShieldHold(player) {
   if (!player) return false;
   const had = state.shields.delete(player.id);
@@ -291,7 +298,7 @@ export function updateShields(now, deltaSeconds = 0.016) {
 
   for (const [ownerId, shield] of state.shields) {
     const owner = state.players.get(ownerId);
-    if (!owner || owner.deadUntil > now || isPetrified(owner, now)) {
+    if (!owner || owner.deadUntil > now || isPetrified(owner, now) || (shield.expiresAt && now >= shield.expiresAt)) {
       state.shields.delete(ownerId);
       if (ownerId === state.myId) state.isShielding = false;
       continue;
