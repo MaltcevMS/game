@@ -28,6 +28,8 @@ export function getWorldState() {
       } : null,
       deadFor: Math.max(0, (p.deadUntil || 0) - now),
       pushedFor: Math.max(0, (p.pushedUntil || 0) - now),
+      kbVx: Math.round(p.knockbackVx || 0),
+      kbVy: Math.round(p.knockbackVy || 0),
       petrifiedFor: Math.max(0, p.petrifiedUntil - now),
       hitFor: Math.max(0, p.hitUntil - now),
       isAimingArc: p.id === state.myId ? state.isAimingArc : p.isAimingArc === true,
@@ -140,15 +142,17 @@ export function applyWorldState(message) {
     if (remote.id === state.myId) {
       const local = state.players.get(state.myId);
       if (local) {
-        if (!state.hasAuthoritativePlayerState || sceneChanged || deadFor > 0 || pushedFor > 0) {
+        if (!state.hasAuthoritativePlayerState || sceneChanged || deadFor > 0) {
           local.x = remote.x;
           local.y = remote.y;
-          if (!state.hasAuthoritativePlayerState || sceneChanged || deadFor > 0) {
-            local.angle = remote.angle;
-          }
+          local.angle = remote.angle;
           state.camera.x = local.x;
           state.camera.y = local.y;
           state.hasAuthoritativePlayerState = true;
+        } else if (pushedFor > 0 && !(local.pushedUntil > now)) {
+          local.knockbackVx = Number.isFinite(remote.kbVx) ? remote.kbVx : 0;
+          local.knockbackVy = Number.isFinite(remote.kbVy) ? remote.kbVy : 0;
+          local.pushedUntil = now + pushedFor;
         }
         local.hp = remote.hp;
         if (remote.power && typeof remote.power === 'object') {
@@ -158,7 +162,6 @@ export function applyWorldState(message) {
           }
         }
         local.deadUntil = deadFor > 0 ? now + deadFor : 0;
-        local.pushedUntil = pushedFor > 0 ? now + pushedFor : 0;
         local.petrifiedUntil = now + petrifiedFor;
         local.hitUntil = now + hitFor;
         local.activeBuff = activeBuff;
@@ -188,6 +191,8 @@ export function applyWorldState(message) {
       x: remote.x, y: remote.y, angle: remote.angle, hp: remote.hp,
       deadUntil: deadFor > 0 ? now + deadFor : 0,
       pushedUntil: pushedFor > 0 ? now + pushedFor : 0,
+      knockbackVx: Number.isFinite(remote.kbVx) ? remote.kbVx : 0,
+      knockbackVy: Number.isFinite(remote.kbVy) ? remote.kbVy : 0,
       petrifiedUntil: now + petrifiedFor, hitUntil: now + hitFor,
       activeBuff,
       activeCharge,

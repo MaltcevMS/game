@@ -378,7 +378,7 @@ function frame(now) {
 
   updateArcProjectiles(deltaSeconds, now);
   updateElementalCharge(deltaSeconds, now);
-  updateShields(now);
+  updateShields(now, deltaSeconds);
   updateAoes(now);
   updateZonesAndTerrain(now);
   updateStatuses(now);

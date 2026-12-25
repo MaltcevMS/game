@@ -7,8 +7,9 @@ import { getActiveScene, resolveSceneObstacleCollisions } from '../scenes/scene-
 import { resolveBridgeRiverWalkBarrier } from '../scenes/pvp-arena.js';
 import { computeSpellCost, spendPower } from '../elemental-power.js';
 
-const SHIELD_PUSH_FORCE = 22;
+const SHIELD_KNOCKBACK_SPEED = 1350;
 const SHIELD_CLASH_MULTIPLIER = 3;
+const SHIELD_PUSH_COOLDOWN_MS = 260;
 
 export function normalizeAngle(a) {
   while (a > Math.PI) a -= Math.PI * 2;
@@ -27,38 +28,57 @@ function isPointInShieldArc(px, py, owner, margin = 0) {
   const dx = px - owner.x;
   const dy = py - owner.y;
   const dist = Math.hypot(dx, dy);
-  if (Math.abs(dist - SHIELD_RADIUS) > margin) return false;
+  if (dist > SHIELD_RADIUS + margin) return false;
+  if (dist < 4) return true;
   const diff = Math.abs(normalizeAngle(Math.atan2(dy, dx) - owner.angle));
-  return !(diff > SHIELD_HALF_ANGLE);
+  return !(diff > SHIELD_HALF_ANGLE + 0.18);
 }
 
-function pushEntityAway(entity, fromX, fromY, distance, isPlayer = false) {
-  const scene = getActiveScene();
+function applyKnockbackImpulse(entity, fromX, fromY, fallbackAngle, speed, now) {
+  if ((entity.lastShieldPushedAt ?? -Infinity) + SHIELD_PUSH_COOLDOWN_MS > now) return;
+  entity.lastShieldPushedAt = now;
+
   const dx = entity.x - fromX;
   const dy = entity.y - fromY;
   const len = Math.hypot(dx, dy);
-  const nx = len > 0.001 ? dx / len : 1;
-  const ny = len > 0.001 ? dy / len : 0;
+  const nx = len > 4 ? dx / len : Math.cos(fallbackAngle);
+  const ny = len > 4 ? dy / len : Math.sin(fallbackAngle);
 
+  entity.knockbackVx = nx * speed;
+  entity.knockbackVy = ny * speed;
+  entity.pushedUntil = now + 320;
+}
+
+export function stepEntityKnockback(entity, deltaSeconds, isPlayer = false) {
+  const vx = entity?.knockbackVx || 0;
+  const vy = entity?.knockbackVy || 0;
+  if (Math.hypot(vx, vy) < 10) {
+    if (entity) {
+      entity.knockbackVx = 0;
+      entity.knockbackVy = 0;
+    }
+    return;
+  }
+
+  const scene = getActiveScene();
   const prevX = entity.x;
   const prevY = entity.y;
   const pad = isPlayer ? PLAYER_SIZE / 2 : (entity.radius ?? 24);
-  entity.x = Math.max(pad, Math.min(scene.width - pad, entity.x + nx * distance));
-  entity.y = Math.max(pad, Math.min(scene.height - pad, entity.y + ny * distance));
+
+  entity.x = Math.max(pad, Math.min(scene.width - pad, entity.x + vx * deltaSeconds));
+  entity.y = Math.max(pad, Math.min(scene.height - pad, entity.y + vy * deltaSeconds));
 
   if (isPlayer) {
     resolveBridgeRiverWalkBarrier(prevX, prevY, entity);
     resolveSceneObstacleCollisions(entity, PLAYER_HIT_RADIUS);
     entity.x = Math.max(pad, Math.min(scene.width - pad, entity.x));
     entity.y = Math.max(pad, Math.min(scene.height - pad, entity.y));
-    entity.pushedUntil = performance.now() + 180;
-    if (entity.id === state.myId) {
-      state.camera.x = entity.x;
-      state.camera.y = entity.y;
-    }
   }
-}
 
+  const decay = Math.exp(-8.5 * deltaSeconds);
+  entity.knockbackVx = vx * decay;
+  entity.knockbackVy = vy * decay;
+}
 export function findShieldRayHit(ox, oy, dx, dy, beamOwnerId, now, maxDist, ignoreShieldOwnerId = null, sourceElements = []) {
   let best = null;
 
@@ -150,7 +170,7 @@ export function spawnShield(player, element, now = performance.now()) {
   return true;
 }
 
-export function updateShields(now) {
+export function updateShields(now, deltaSeconds = 0.016) {
   const scene = getActiveScene();
 
   for (const [ownerId, shield] of state.shields) {
@@ -184,27 +204,33 @@ export function updateShields(now) {
       }
     }
 
-    for (const other of state.players.values()) {
-      if (other.id === ownerId || other.deadUntil > now) continue;
-      if (!isPointInShieldArc(other.x, other.y, owner, PLAYER_HIT_RADIUS + 8)) continue;
+    if (!state.hostConn) {
+      for (const other of state.players.values()) {
+        if (other.id === ownerId || other.deadUntil > now) continue;
+        if (!isPointInShieldArc(other.x, other.y, owner, PLAYER_HIT_RADIUS + 12)) continue;
 
-      const otherShield = state.shields.get(other.id);
-      const otherActive = otherShield && (now - otherShield.startTime < otherShield.duration);
-      const shieldsMeet = otherActive && isPointInShieldArc(owner.x, owner.y, other, PLAYER_HIT_RADIUS + 16);
-      const force = shieldsMeet ? SHIELD_PUSH_FORCE * SHIELD_CLASH_MULTIPLIER : SHIELD_PUSH_FORCE;
+        const otherShield = state.shields.get(other.id);
+        const otherActive = otherShield && (now - otherShield.startTime < otherShield.duration);
+        const shieldsMeet = otherActive && isPointInShieldArc(owner.x, owner.y, other, PLAYER_HIT_RADIUS + 16);
+        const speed = shieldsMeet ? SHIELD_KNOCKBACK_SPEED * SHIELD_CLASH_MULTIPLIER : SHIELD_KNOCKBACK_SPEED;
 
-      pushEntityAway(other, owner.x, owner.y, force, true);
-      if (shieldsMeet) {
-        pushEntityAway(owner, other.x, other.y, force, true);
+        applyKnockbackImpulse(other, owner.x, owner.y, owner.angle, speed, now);
+        if (shieldsMeet) {
+          applyKnockbackImpulse(owner, other.x, other.y, other.angle, speed, now);
+        }
+      }
+
+      for (const target of scene.targets || []) {
+        if (target.static) continue;
+        if (isPointInShieldArc(target.x, target.y, owner, (target.radius ?? 24) + 12)) {
+          applyKnockbackImpulse(target, owner.x, owner.y, owner.angle, SHIELD_KNOCKBACK_SPEED, now);
+        }
       }
     }
+  }
 
-    for (const target of scene.targets || []) {
-      if (target.static) continue;
-      if (isPointInShieldArc(target.x, target.y, owner, (target.radius ?? 24) + 8)) {
-        pushEntityAway(target, owner.x, owner.y, SHIELD_PUSH_FORCE, false);
-      }
-    }
+  for (const target of scene.targets || []) {
+    if (!target.static) stepEntityKnockback(target, deltaSeconds, false);
   }
 }
 

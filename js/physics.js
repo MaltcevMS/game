@@ -1,8 +1,10 @@
 import { PLAYER_SIZE, PLAYER_HIT_RADIUS, MOVE_SPEED, DEFAULT_PLAYER_COLOR } from './config.js';
 import { state, isPetrified } from './state.js';
 import { getActiveScene, resolveSceneObstacleCollisions } from './scenes/scene-manager.js';
+import { resolveBridgeRiverWalkBarrier } from './scenes/pvp-arena.js';
 import { getActiveBuffElement } from './spells/self-buffs.js';
 import { getChargeSpeedMultiplier } from './spells/elemental-charge.js';
+import { stepEntityKnockback } from './spells/elemental-shield.js';
 import { createPowerPools, regeneratePlayerPower } from './elemental-power.js';
 
 export { updateLocalBeamState, computeBeams, updateBeams } from './spells/elemental-beam.js';
@@ -25,6 +27,8 @@ export function createPlayer(id) {
     angle: 0,
     hp: 10,
     power: createPowerPools(),
+    knockbackVx: 0,
+    knockbackVy: 0,
     deadUntil: 0,
     petrifiedUntil: 0,
     hitUntil: 0,
@@ -42,6 +46,7 @@ export function createPlayer(id) {
 export function updatePlayer(deltaSeconds, now) {
   for (const p of state.players.values()) {
     regeneratePlayerPower(p, deltaSeconds);
+    if (p.id !== state.myId) stepEntityKnockback(p, deltaSeconds, true);
   }
 
   const player = state.players.get(state.myId);
@@ -67,9 +72,14 @@ export function updatePlayer(deltaSeconds, now) {
   const chargeMult = getChargeSpeedMultiplier(player);
   const speed = MOVE_SPEED * sceneMult * buffMult * chargeMult;
 
+  const prevX = player.x;
+  const prevY = player.y;
+
   player.x = Math.max(PLAYER_SIZE / 2, Math.min(scene.width - PLAYER_SIZE / 2, player.x + (horizontal / length) * speed * deltaSeconds));
   player.y = Math.max(PLAYER_SIZE / 2, Math.min(scene.height - PLAYER_SIZE / 2, player.y + (vertical / length) * speed * deltaSeconds));
+  resolveBridgeRiverWalkBarrier(prevX, prevY, player);
   resolveSceneObstacleCollisions(player, PLAYER_HIT_RADIUS);
+  stepEntityKnockback(player, deltaSeconds, true);
   player.x = Math.max(PLAYER_SIZE / 2, Math.min(scene.width - PLAYER_SIZE / 2, player.x));
   player.y = Math.max(PLAYER_SIZE / 2, Math.min(scene.height - PLAYER_SIZE / 2, player.y));
 
@@ -83,4 +93,3 @@ export function updateFloatingDamage(now) {
     if (now - hit.startTime >= hit.duration) state.floatingDamage.delete(id);
   }
 }
-
