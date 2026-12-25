@@ -29,6 +29,12 @@ export const dom = {
   playerNameInput: document.getElementById('playerNameInput'),
   playerColorPicker: document.getElementById('playerColorPicker'),
   joinInput: document.getElementById('joinInput'),
+  modeP2pBtn: document.getElementById('modeP2pBtn'),
+  modeTurnBtn: document.getElementById('modeTurnBtn'),
+  turnUserRow: document.getElementById('turnUserRow'),
+  turnPassRow: document.getElementById('turnPassRow'),
+  turnUserInput: document.getElementById('turnUserInput'),
+  turnPassInput: document.getElementById('turnPassInput'),
   statusText: document.getElementById('status'),
   hostJoinBtn: document.getElementById('hostOrJoinBtn'),
   resetBindingsBtn: document.getElementById('resetBindingsBtn'),
@@ -62,6 +68,7 @@ let onSceneSelect = null;
 let elementSelectionLocked = false;
 let draftBindings = { ...state.spellBindings };
 let activeSlot = null;
+let connectionMode = localStorage.getItem('ea_conn_mode') === 'turn' ? 'turn' : 'p2p';
 
 function applySpellIcon(el, spell) {
   if (!el || !spell) return;
@@ -77,8 +84,26 @@ export function setStatus(message) {
   if (dom.statusText) dom.statusText.textContent = message;
 }
 
+export function getConnectionMode() {
+  return connectionMode;
+}
+
+export function setConnectionMode(mode) {
+  connectionMode = mode === 'turn' ? 'turn' : 'p2p';
+  localStorage.setItem('ea_conn_mode', connectionMode);
+  const isTurn = connectionMode === 'turn';
+  dom.modeP2pBtn?.setAttribute('aria-pressed', String(!isTurn));
+  dom.modeTurnBtn?.setAttribute('aria-pressed', String(isTurn));
+  if (dom.turnUserRow) dom.turnUserRow.hidden = !isTurn;
+  if (dom.turnPassRow) dom.turnPassRow.hidden = !isTurn;
+}
+
 export function setNetworkUiLocked(locked) {
   if (dom.joinInput) dom.joinInput.disabled = locked;
+  if (dom.modeP2pBtn) dom.modeP2pBtn.disabled = locked;
+  if (dom.modeTurnBtn) dom.modeTurnBtn.disabled = locked;
+  if (dom.turnUserInput) dom.turnUserInput.disabled = locked;
+  if (dom.turnPassInput) dom.turnPassInput.disabled = locked;
   if (dom.hostJoinBtn) dom.hostJoinBtn.disabled = locked;
 }
 
@@ -102,7 +127,6 @@ export function setSceneExplorerVisible(visible) {
 export function setSceneExplorerCollapsed(collapsed) {
   setSceneExplorerVisible(!collapsed);
 }
-
 export function fitArena() {
   if (!dom.canvas) return;
   const sidebarWidth = dom.featureExplorer && !dom.featureExplorer.hidden ? 236 : 24;
@@ -130,6 +154,7 @@ export function setMenuOpen(open) {
 export function setElementSelectionLocked(locked) {
   elementSelectionLocked = locked;
 }
+
 export function selectElement(element) {
   if (elementSelectionLocked || !Object.hasOwn(ELEMENT_COLORS, element)) return;
   const changed = state.selectedElement !== element;
@@ -166,7 +191,7 @@ export function cycleLastUsedSlotSpell(dir = 1) {
 }
 
 export function renderBottomHud() {
-    const color = ELEMENT_COLORS[state.selectedElement] || '#ef4444';
+  const color = ELEMENT_COLORS[state.selectedElement] || '#ef4444';
   for (const wrap of document.querySelectorAll('.hud-slot-wrap')) {
     const slot = wrap.dataset.hudSlot;
     const spell = getSpellById(state.spellBindings[slot]);
@@ -253,7 +278,6 @@ function renderMouseSlots() {
     if (catEl) catEl.textContent = spell.category;
   }
 }
-
 function openGrimoireForSlot(slot) {
   activeSlot = slot;
   if (dom.grimoireTargetLabel) {
@@ -269,6 +293,7 @@ function closeGrimoire() {
   activeSlot = null;
   if (dom.spellGrimoire) dom.spellGrimoire.hidden = true;
 }
+
 function renderGrimoireBody() {
   if (!dom.grimoireBody) return;
   if (dom.grimoireCategorySelect) dom.grimoireCategorySelect.hidden = true;
@@ -430,7 +455,24 @@ export function initUiEvents(onHostOrJoin, onSettingsSaved) {
     });
   }
 
+  dom.modeP2pBtn?.addEventListener('click', () => setConnectionMode('p2p'));
+  dom.modeTurnBtn?.addEventListener('click', () => setConnectionMode('turn'));
+  setConnectionMode(connectionMode);
+
   if (dom.joinInput) dom.joinInput.value = localStorage.getItem('ea_room_code') || 'Arena1';
+  if (dom.turnUserInput) {
+    dom.turnUserInput.value = localStorage.getItem('ea_turn_user') || '';
+    dom.turnUserInput.addEventListener('input', () => {
+      localStorage.setItem('ea_turn_user', dom.turnUserInput.value.trim());
+    });
+  }
+  if (dom.turnPassInput) {
+    dom.turnPassInput.value = localStorage.getItem('ea_turn_pass') || '';
+    dom.turnPassInput.addEventListener('input', () => {
+      localStorage.setItem('ea_turn_pass', dom.turnPassInput.value.trim());
+    });
+  }
+
   dom.hostJoinBtn?.addEventListener('click', onHostOrJoin);
   dom.joinInput?.addEventListener('keydown', (e) => { if (e.key === 'Enter') onHostOrJoin(); });
 

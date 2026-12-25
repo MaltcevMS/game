@@ -1,14 +1,15 @@
 import { state } from './state.js';
 import { applyWorldState } from './network/world-sync.js';
+import { ensurePeerJsLoaded } from './network/connection-config.js';
 import {
-  send, createPeer, disposePeer, reconnectPeerSignaling
+  send, createPeer, disposePeer, reconnectPeerSignaling, detectConnectionType
 } from './network/peer-manager.js';
 import {
   setupHostConnection, clearClientConnections, broadcastWorldState, changeScene
 } from './network/host-session.js';
 import {
   dom, setNetworkUiLocked, setStatus, setSceneExplorerCollapsed,
-  renderSceneExplorer, setMenuOpen
+  renderSceneExplorer, setMenuOpen, getConnectionMode
 } from './ui.js';
 
 export { send, broadcastWorldState, changeScene };
@@ -39,8 +40,8 @@ async function copyRoomCodeToClipboard(code) {
   }
 }
 
-export function startHosting(preferredRoomId) {
-  if (typeof Peer === 'undefined') {
+export async function startHosting(preferredRoomId) {
+  if (!(await ensurePeerJsLoaded())) {
     setStatus('Could not load multiplayer. Check your internet connection.');
     return;
   }
@@ -52,8 +53,9 @@ export function startHosting(preferredRoomId) {
 
   currentPeer.on('open', async (id) => {
     state.isHost = true;
+    const modeNote = getConnectionMode() === 'turn' ? 'TURN relay ready.' : 'Peer-to-peer mode.';
     if (hostInitialized) {
-      setStatus(`Hosting "${id}" (${state.players.size} players)`);
+      setStatus(`Hosting "${id}" (${state.players.size} players). ${modeNote}`);
       return;
     }
     hostInitialized = true;
@@ -68,7 +70,7 @@ export function startHosting(preferredRoomId) {
     state.hasAuthoritativePlayerState = true;
     renderSceneExplorer();
     const copied = await copyRoomCodeToClipboard(id);
-    setStatus(`Hosting "${id}"${copied ? ' (Code copied!)' : ''}`);
+    setStatus(`Hosting "${id}"${copied ? ' (Code copied!)' : ''}. ${modeNote}`);
     setMenuOpen(false);
     dom.canvas.focus();
   });
@@ -88,8 +90,8 @@ export function startHosting(preferredRoomId) {
   });
 }
 
-export function startHostOrJoin() {
-  if (typeof Peer === 'undefined') {
+export async function startHostOrJoin() {
+  if (!(await ensurePeerJsLoaded())) {
     setStatus('Could not load multiplayer. Check your internet connection.');
     return;
   }
@@ -121,7 +123,7 @@ export function startHostOrJoin() {
       if (!connection.open && !switchedToHost) switchToHost();
     }, 5000);
 
-    connection.on('open', () => {
+    connection.on('open', async () => {
       if (joinTimeout) clearTimeout(joinTimeout);
       state.myId = currentPeer.id;
       const localPlayer = state.players.get('local') || state.players.values().next().value;
@@ -131,9 +133,14 @@ export function startHostOrJoin() {
       localPlayer.color = state.playerColor;
       state.players.set(state.myId, localPlayer);
       send(state.hostConn, { type: 'ready' });
-      setStatus(`Joined room "${roomId}"`);
+      setStatus(`Joined room "${roomId}". Checking connection type...`);
       setMenuOpen(false);
       dom.canvas.focus();
+
+      const connLabel = await detectConnectionType(connection);
+      if (state.hostConn === connection && connection.open) {
+        setStatus(`Joined room "${roomId}". ${connLabel}`);
+      }
     });
 
     connection.on('data', applyWorldState);
@@ -172,3 +179,4 @@ export function startHostOrJoin() {
     resetSession();
   });
 }
+

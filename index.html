@@ -4,7 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Elemental Arena - Multiplayer Prototype</title>
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -86,12 +85,12 @@
       </button>
     </div>
 
-    <!-- Connection Tab -->
+   <!-- Connection Tab -->
     <div id="panelConnection" class="menu-tab-panel" role="tabpanel" aria-labelledby="tabConnectionBtn">
       <div class="menu-card">
         <div class="menu-form">
           <div class="form-row">
-            <label for="playerNameInput">UserName</label>
+            <label for="playerNameInput">Display Name</label>
             <input id="playerNameInput" type="text" maxlength="16" placeholder="Player" autocomplete="off" />
             <div id="playerColorPicker" class="color-picker" role="radiogroup" aria-label="Player color"></div>
           </div>
@@ -102,17 +101,25 @@
           </div>
 
           <div class="form-row">
+            <label>Connection Mode</label>
+            <div id="connModeToggle" class="conn-mode-toggle" role="group" aria-label="Connection mode">
+              <button type="button" id="modeP2pBtn" class="conn-mode-btn" data-mode="p2p" aria-pressed="true">P2P (Direct)</button>
+              <button type="button" id="modeTurnBtn" class="conn-mode-btn" data-mode="turn" aria-pressed="false">TURN Relay</button>
+            </div>
+          </div>
+
+          <div class="form-row" id="turnUserRow" hidden>
             <label for="turnUserInput">Login</label>
             <input id="turnUserInput" type="text" placeholder="TURN login" autocomplete="off" />
           </div>
 
-          <div class="form-row">
+          <div class="form-row" id="turnPassRow" hidden>
             <label for="turnPassInput">Password</label>
             <input id="turnPassInput" type="password" placeholder="••••••••••••" autocomplete="off" />
           </div>
         </div>
 
-        <div id="status" class="menu-status">Offline (Solo Sandbox)</div>
+        <div id="status" class="status">Offline (Solo Sandbox)</div>
       </div>
 
       <div class="menu-actions">

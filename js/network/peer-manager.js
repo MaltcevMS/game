@@ -1,12 +1,51 @@
-import { PEER_SERVER_HOST } from '../config.js';
 import { state } from '../state.js';
-import { setStatus } from '../ui.js';
+import { dom, setStatus, getConnectionMode } from '../ui.js';
+import { buildPeerOptions } from './connection-config.js';
 
 export let peer = null;
 let peerReconnectTimer = null;
 
 export function send(connection, message) {
   if (connection && connection.open) connection.send(message);
+}
+
+export async function detectConnectionType(connection) {
+  const pc = connection?.peerConnection;
+  if (!pc || typeof pc.getStats !== 'function') {
+    return getConnectionMode() === 'turn' ? 'TURN server connection.' : 'Peer-to-peer connection.';
+  }
+
+  try {
+    // Wait briefly so ICE finishes nominating the active candidate pair
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    const stats = await pc.getStats();
+    let selectedPair = null;
+
+    stats.forEach((report) => {
+      if (report.type === 'transport' && report.selectedCandidatePairId) {
+        selectedPair = stats.get(report.selectedCandidatePairId);
+      }
+    });
+
+    if (!selectedPair) {
+      stats.forEach((report) => {
+        if (report.type === 'candidate-pair' && (report.selected || report.nominated) && report.state === 'succeeded') {
+          selectedPair = report;
+        }
+      });
+    }
+
+    if (selectedPair) {
+      const localCand = stats.get(selectedPair.localCandidateId);
+      const remoteCand = stats.get(selectedPair.remoteCandidateId);
+      const isRelay = localCand?.candidateType === 'relay' || remoteCand?.candidateType === 'relay';
+      return isRelay ? 'TURN server connection.' : 'Peer-to-peer connection.';
+    }
+  } catch {
+    // Fallback to configured mode if stats are unavailable
+  }
+
+  return getConnectionMode() === 'turn' ? 'TURN server connection.' : 'Peer-to-peer connection.';
 }
 
 export function reconnectPeerSignaling() {
@@ -39,12 +78,11 @@ export function watchPeerSignaling(currentPeer) {
 }
 
 export function createPeer(id) {
-  const options = {
-    host: PEER_SERVER_HOST,
-    port: 443,
-    path: '/',
-    secure: true
-  };
+  const mode = getConnectionMode();
+  const username = dom.turnUserInput?.value || '';
+  const credential = dom.turnPassInput?.value || '';
+  const options = buildPeerOptions(mode, username, credential);
+
   peer = id ? new Peer(id, options) : new Peer(options);
   watchPeerSignaling(peer);
   return peer;
