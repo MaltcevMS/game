@@ -4,6 +4,7 @@ import { getActiveScene } from './scenes/scene-manager.js';
 import { drawBeams } from './spells/elemental-beam.js';
 import { drawAoes } from './spells/elemental-aoe.js';
 import { drawArcProjectiles, drawArcTrajectory } from './spells/elemental-projectile.js';
+import { drawElementalCharge } from './spells/elemental-charge.js';
 import { drawShields } from './spells/elemental-shield.js';
 import { drawSelfBuffs } from './spells/self-buffs.js';
 import { drawZonesAndTerrain, drawWallPreview } from './spells/zones-and-terrain.js';
@@ -172,6 +173,7 @@ export function renderFrame(ctx, canvas, now) {
   drawBeams(ctx, now);
 
   for (const player of state.players.values()) drawPlayer(ctx, player, now);
+  drawElementalCharge(ctx, now);
   drawSelfBuffs(ctx, now);
   drawShields(ctx, now);
   drawArcProjectiles(ctx);

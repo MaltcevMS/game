@@ -28,6 +28,11 @@ const ELEMENTAL_BEAM_ICON_SVG = `<svg viewBox="0 0 36 36" width="24" height="24"
   <path d="M 6 30 C 10 14, 26 22, 30 6" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" />
 </svg>`;
 
+const ELEMENTAL_CHARGE_ICON_SVG = `<svg viewBox="0 0 36 36" width="24" height="24" aria-hidden="true" style="display:block">
+  <circle cx="18" cy="18" r="13.5" fill="currentColor" fill-opacity="0.25" stroke="currentColor" stroke-width="2.4" />
+  <path d="M 18 18 L 18 4.5 A 13.5 13.5 0 0 1 29.7 24.8 Z" fill="currentColor" fill-opacity="0.55" />
+</svg>`;
+
 const ELEMENTAL_SHIELD_ICON_SVG = `<svg viewBox="0 0 36 36" width="24" height="24" aria-hidden="true" style="display:block">
   <path d="M 6 24 A 15 15 0 0 1 30 24" fill="none" stroke="currentColor" stroke-width="5.2" stroke-linecap="round" />
   <path d="M 7.5 22.8 A 14 14 0 0 1 28.5 22.8" fill="none" stroke="#f8fafc" stroke-opacity="0.78" stroke-width="1.6" stroke-linecap="round" />
@@ -68,6 +73,16 @@ export const SPELLS = [
     iconHtml: ELEMENTAL_BEAM_ICON_SVG,
     description: 'Channels a beam (mouse wheel switches wave/straight; hold Shift for 3-beam spread).',
     tags: ['CHANNELED', 'WAVE/STRAIGHT', 'SHIFT-3X'],
+    implemented: true
+  },
+  {
+    id: 'elemental-charge',
+    name: 'Elemental Charge',
+    category: 'Self AoE',
+    icon: '⚡',
+    iconHtml: ELEMENTAL_CHARGE_ICON_SVG,
+    description: 'Hold to grow a pulsing circle (2s) that absorbs other elements (+20% per ball, +20%/s from beams/AoEs). Release to unleash radial waves for each charged element.',
+    tags: ['HOLD-CHARGE', 'ABSORB', 'MULTI-WAVE'],
     implemented: true
   },
   {

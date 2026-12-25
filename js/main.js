@@ -5,6 +5,7 @@ import { createPlayer, updatePlayer, updateFloatingDamage } from './physics.js';
 import { updateLocalBeamState, updateBeams } from './spells/elemental-beam.js';
 import { spawnAoe, updateAoes } from './spells/elemental-aoe.js';
 import { spawnElementalProjectile, updateArcProjectiles, stepArcCurve } from './spells/elemental-projectile.js';
+import { startElementalCharge, releaseElementalCharge, updateElementalCharge } from './spells/elemental-charge.js';
 import { castBlink } from './spells/elemental-blink.js';
 import { spawnShield, updateShields } from './spells/elemental-shield.js';
 import { castElementalBuff } from './spells/self-buffs.js';
@@ -139,6 +140,28 @@ function finishWallAim() {
   if (spawned && state.isHost) broadcastWorldState();
 }
 
+function finishElementalCharge() {
+  if (!state.isChargingCircle) return;
+  state.isChargingCircle = false;
+  setElementSelectionLocked(false);
+
+  const now = performance.now();
+  const player = state.players.get(state.myId);
+  if (!player) return;
+
+  if (state.hostConn) {
+    player.activeCharge = null;
+    send(state.hostConn, {
+      type: 'cast-spell',
+      spellId: 'elemental-charge-release',
+      element: state.selectedElement
+    });
+    return;
+  }
+
+  const released = releaseElementalCharge(player, now);
+  if (released && state.isHost) broadcastWorldState();
+}
 function castInstantSpell(spellId) {
   const now = performance.now();
   const player = state.players.get(state.myId);
@@ -168,6 +191,7 @@ function castInstantSpell(spellId) {
 
   if (spawned && state.isHost) broadcastWorldState();
 }
+
 window.addEventListener('contextmenu', (event) => event.preventDefault());
 
 window.addEventListener('wheel', (event) => {
@@ -204,6 +228,7 @@ window.addEventListener('keydown', (event) => {
     stopHeldChannels();
     state.isAimingArc = false;
     state.isAimingWall = false;
+    finishElementalCharge();
     setMenuOpen(!state.menuOpen);
     return;
   }
@@ -223,6 +248,7 @@ window.addEventListener('blur', () => {
   state.keys.clear();
   finishArcAim();
   finishWallAim();
+  finishElementalCharge();
   stopHeldChannels();
 });
 
@@ -238,7 +264,7 @@ dom.canvas.addEventListener('pointerdown', (event) => {
   setLastUsedSlot(slot);
 
   const spellId = state.spellBindings[slot];
-  const isBusy = heldChannelSlot !== null || state.isAimingArc || state.isAimingWall;
+  const isBusy = heldChannelSlot !== null || state.isAimingArc || state.isAimingWall || state.isChargingCircle;
 
   if (spellId === 'elemental-projectile') {
     if (isBusy) return;
@@ -257,6 +283,16 @@ dom.canvas.addEventListener('pointerdown', (event) => {
     updateMouseWorldCoords(event.clientX, event.clientY);
     state.isAimingWall = true;
     if (dom.canvas.setPointerCapture) dom.canvas.setPointerCapture(event.pointerId);
+  } else if (spellId === 'elemental-charge') {
+    if (isBusy) return;
+    if (startElementalCharge(player, state.selectedElement, now)) {
+      state.isChargingCircle = true;
+      setElementSelectionLocked(true);
+      if (state.hostConn) {
+        send(state.hostConn, { type: 'cast-spell', spellId: 'elemental-charge-start', element: state.selectedElement });
+      }
+      if (dom.canvas.setPointerCapture) dom.canvas.setPointerCapture(event.pointerId);
+    }
   } else if (spellId === 'elemental-beam') {
     if (isBusy) return;
     updateMouseWorldCoords(event.clientX, event.clientY);
@@ -287,12 +323,14 @@ window.addEventListener('pointerup', (event) => {
   const spellId = state.spellBindings[slot];
   if (spellId === 'elemental-projectile') finishArcAim();
   if (spellId === 'elemental-wall') finishWallAim();
+  if (spellId === 'elemental-charge') finishElementalCharge();
   if (slot === heldChannelSlot) stopHeldChannels();
 });
 window.addEventListener('pointercancel', (event) => {
   if (heldChannelSlot && (event.buttons & SLOT_TO_BUTTON_MASK[heldChannelSlot]) !== 0) return;
   finishArcAim();
   finishWallAim();
+  finishElementalCharge();
   stopHeldChannels();
 });
 window.addEventListener('resize', fitArena);
@@ -305,6 +343,7 @@ initUiEvents(startHostOrJoin, () => {
 resetPlayersForScene(() => {
   state.isAimingArc = false;
   state.isAimingWall = false;
+  state.isChargingCircle = false;
   stopHeldChannels();
   setElementSelectionLocked(false);
 });
@@ -325,6 +364,7 @@ function frame(now) {
     getActiveScene().update(now, () => {
       state.isAimingArc = false;
       state.isAimingWall = false;
+      state.isChargingCircle = false;
       stopHeldChannels();
       setElementSelectionLocked(false);
     });
@@ -336,6 +376,7 @@ function frame(now) {
   updateDummyControlsUi();
 
   updateArcProjectiles(deltaSeconds, now);
+  updateElementalCharge(deltaSeconds, now);
   updateShields(now);
   updateAoes(now);
   updateZonesAndTerrain(now);
