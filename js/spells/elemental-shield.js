@@ -1,6 +1,5 @@
 import {
-  SHIELD_RADIUS, SHIELD_HALF_ANGLE, SHIELD_DURATION_MS, SHIELD_COOLDOWN_MS,
-  ELEMENT_COLORS, PROJECTILE_RADIUS, PLAYER_SIZE, PLAYER_HIT_RADIUS
+  SHIELD_RADIUS, ELEMENT_COLORS, PROJECTILE_RADIUS, PLAYER_SIZE, PLAYER_HIT_RADIUS
 } from '../config.js';
 import { state, isPetrified } from '../state.js';
 import { getActiveScene, resolveSceneObstacleCollisions } from '../scenes/scene-manager.js';
@@ -10,6 +9,28 @@ import { computeSpellCost, spendPower } from '../elemental-power.js';
 const SHIELD_KNOCKBACK_SPEED = 1350;
 const SHIELD_CLASH_MULTIPLIER = 3;
 const SHIELD_PUSH_COOLDOWN_MS = 260;
+
+export const SHIELD_MODES = ['third', 'half', 'circle', 'line', 'front-back'];
+export const SHIELD_MODE_DEFAULT = 'third';
+
+const SHIELD_MODE_LABELS = {
+  third: '1/3 Circle',
+  half: '1/2 Circle',
+  circle: 'Full Circle',
+  line: 'Straight Line',
+  'front-back': 'Front + Back'
+};
+
+export function normalizeShieldMode(mode) {
+  return SHIELD_MODES.includes(mode) ? mode : SHIELD_MODE_DEFAULT;
+}
+
+export function stepShieldMode(current, deltaY) {
+  const norm = normalizeShieldMode(current);
+  const idx = SHIELD_MODES.indexOf(norm);
+  const dir = deltaY > 0 ? 1 : -1;
+  return SHIELD_MODES[(idx + dir + SHIELD_MODES.length) % SHIELD_MODES.length];
+}
 
 export function normalizeAngle(a) {
   while (a > Math.PI) a -= Math.PI * 2;
@@ -24,26 +45,85 @@ export function isFriendlyOwner(ownerId, shieldOwnerId) {
   return state.players.has(ownerId);
 }
 
-function isPointInShieldArc(px, py, owner, margin = 0) {
+function getShieldLineSegments(owner, mode) {
+  const fx = Math.cos(owner.angle);
+  const fy = Math.sin(owner.angle);
+  const px = -fy;
+  const py = fx;
+
+  if (mode === 'line') {
+    const dist = SHIELD_RADIUS * 0.92;
+    const halfLen = SHIELD_RADIUS * 1.15;
+    const cx = owner.x + fx * dist;
+    const cy = owner.y + fy * dist;
+    return [{
+      ax: cx - px * halfLen, ay: cy - py * halfLen,
+      bx: cx + px * halfLen, by: cy + py * halfLen,
+      nx: fx, ny: fy
+    }];
+  }
+
+  if (mode === 'front-back') {
+    const dist = SHIELD_RADIUS * 0.9;
+    const halfLen = SHIELD_RADIUS * 0.72;
+    const fcx = owner.x + fx * dist;
+    const fcy = owner.y + fy * dist;
+    const bcx = owner.x - fx * dist;
+    const bcy = owner.y - fy * dist;
+    return [
+      { ax: fcx - px * halfLen, ay: fcy - py * halfLen, bx: fcx + px * halfLen, by: fcy + py * halfLen, nx: fx, ny: fy },
+      { ax: bcx - px * halfLen, ay: bcy - py * halfLen, bx: bcx + px * halfLen, by: bcy + py * halfLen, nx: -fx, ny: -fy }
+    ];
+  }
+
+  return [];
+}
+
+function pointToSegmentInfo(px, py, ax, ay, bx, by) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy || 1;
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+  const cx = ax + dx * t;
+  const cy = ay + dy * t;
+  return { dist: Math.hypot(px - cx, py - cy), cx, cy };
+}
+function getArcHalfAngleForMode(mode) {
+  if (mode === 'circle') return Math.PI;
+  if (mode === 'half') return Math.PI / 2;
+  return Math.PI / 3;
+}
+
+function getShieldContact(px, py, owner, mode, margin = 0) {
+  const norm = normalizeShieldMode(mode);
+  if (norm === 'line' || norm === 'front-back') {
+    for (const seg of getShieldLineSegments(owner, norm)) {
+      const info = pointToSegmentInfo(px, py, seg.ax, seg.ay, seg.bx, seg.by);
+      if (!(info.dist > margin + 10)) {
+        return { hit: true, nx: seg.nx, ny: seg.ny };
+      }
+    }
+    return { hit: false, nx: 0, ny: 0 };
+  }
+
   const dx = px - owner.x;
   const dy = py - owner.y;
   const dist = Math.hypot(dx, dy);
-  if (dist > SHIELD_RADIUS + margin) return false;
-  if (dist < 4) return true;
-  const diff = Math.abs(normalizeAngle(Math.atan2(dy, dx) - owner.angle));
-  return !(diff > SHIELD_HALF_ANGLE + 0.18);
+  if (dist > SHIELD_RADIUS + margin) return { hit: false, nx: 0, ny: 0 };
+  const halfAngle = getArcHalfAngleForMode(norm);
+  if (norm !== 'circle') {
+    if (dist < 4) return { hit: true, nx: Math.cos(owner.angle), ny: Math.sin(owner.angle) };
+    const diff = Math.abs(normalizeAngle(Math.atan2(dy, dx) - owner.angle));
+    if (diff > halfAngle + 0.14) return { hit: false, nx: 0, ny: 0 };
+  }
+  const nx = dist > 0.01 ? dx / dist : Math.cos(owner.angle);
+  const ny = dist > 0.01 ? dy / dist : Math.sin(owner.angle);
+  return { hit: true, nx, ny };
 }
 
-function applyKnockbackImpulse(entity, fromX, fromY, fallbackAngle, speed, now) {
+function applyKnockbackImpulse(entity, nx, ny, speed, now) {
   if ((entity.lastShieldPushedAt ?? -Infinity) + SHIELD_PUSH_COOLDOWN_MS > now) return;
   entity.lastShieldPushedAt = now;
-
-  const dx = entity.x - fromX;
-  const dy = entity.y - fromY;
-  const len = Math.hypot(dx, dy);
-  const nx = len > 4 ? dx / len : Math.cos(fallbackAngle);
-  const ny = len > 4 ? dy / len : Math.sin(fallbackAngle);
-
   entity.knockbackVx = nx * speed;
   entity.knockbackVy = ny * speed;
   entity.pushedUntil = now + 320;
@@ -52,7 +132,7 @@ function applyKnockbackImpulse(entity, fromX, fromY, fallbackAngle, speed, now) 
 export function stepEntityKnockback(entity, deltaSeconds, isPlayer = false) {
   const vx = entity?.knockbackVx || 0;
   const vy = entity?.knockbackVy || 0;
-  if (Math.hypot(vx, vy) < 10) {
+  if (!(Math.hypot(vx, vy) >= 10)) {
     if (entity) {
       entity.knockbackVx = 0;
       entity.knockbackVy = 0;
@@ -79,15 +159,51 @@ export function stepEntityKnockback(entity, deltaSeconds, isPlayer = false) {
   entity.knockbackVx = vx * decay;
   entity.knockbackVy = vy * decay;
 }
+
+function raySegmentHit(ox, oy, dx, dy, ax, ay, bx, by) {
+  const sx = bx - ax;
+  const sy = by - ay;
+  const denom = dx * sy - dy * sx;
+  if (Math.abs(denom) < 1e-6) return null;
+  const qpx = ax - ox;
+  const qpy = ay - oy;
+  const t = (qpx * sy - qpy * sx) / denom;
+  const u = (qpx * dy - qpy * dx) / denom;
+  if (t > 1 && u >= 0 && !(u > 1)) return t;
+  return null;
+}
+
 export function findShieldRayHit(ox, oy, dx, dy, beamOwnerId, now, maxDist, ignoreShieldOwnerId = null, sourceElements = []) {
   let best = null;
 
   for (const [shieldOwnerId, shield] of state.shields) {
     if (shieldOwnerId === ignoreShieldOwnerId) continue;
     const owner = state.players.get(shieldOwnerId);
-    if (!owner || owner.deadUntil > now || now - shield.startTime >= shield.duration) continue;
-    if (shieldOwnerId === beamOwnerId && Math.hypot(ox - owner.x, oy - owner.y) < SHIELD_RADIUS) continue;
+    if (!owner || owner.deadUntil > now) continue;
+    const mode = normalizeShieldMode(shield.mode);
+    const sameElement = sourceElements.includes(shield.element);
 
+    if (mode === 'line' || mode === 'front-back') {
+      for (const seg of getShieldLineSegments(owner, mode)) {
+        const t = raySegmentHit(ox, oy, dx, dy, seg.ax, seg.ay, seg.bx, seg.by);
+        if (t === null || !(t < (best ? best.distance : maxDist))) continue;
+        const dot = dx * seg.nx + dy * seg.ny;
+        if (dot < 0) {
+          best = {
+            distance: t,
+            x: ox + dx * t,
+            y: oy + dy * t,
+            shieldOwnerId,
+            friendly: isFriendlyOwner(beamOwnerId, shieldOwnerId) && sameElement,
+            reflectDx: dx - 2 * dot * seg.nx,
+            reflectDy: dy - 2 * dot * seg.ny
+          };
+        }
+      }
+      continue;
+    }
+
+    if (shieldOwnerId === beamOwnerId && Math.hypot(ox - owner.x, oy - owner.y) < SHIELD_RADIUS) continue;
     const fx = ox - owner.x;
     const fy = oy - owner.y;
     const b = 2 * (fx * dx + fy * dy);
@@ -96,19 +212,17 @@ export function findShieldRayHit(ox, oy, dx, dy, beamOwnerId, now, maxDist, igno
     if (disc < 0) continue;
 
     const sqrtDisc = Math.sqrt(disc);
-    const candidates = [(-b - sqrtDisc) / 2, (-b + sqrtDisc) / 2];
-
-    for (const t of candidates) {
-      if (t <= 1 || t >= (best ? best.distance : maxDist)) continue;
+    const halfAngle = getArcHalfAngleForMode(mode);
+    for (const t of [(-b - sqrtDisc) / 2, (-b + sqrtDisc) / 2]) {
+      if (!(t > 1) || !(t < (best ? best.distance : maxDist))) continue;
       const hx = ox + dx * t;
       const hy = oy + dy * t;
       const hitAngle = Math.atan2(hy - owner.y, hx - owner.x);
-      if (!(Math.abs(normalizeAngle(hitAngle - owner.angle)) > SHIELD_HALF_ANGLE)) {
+      if (mode === 'circle' || !(Math.abs(normalizeAngle(hitAngle - owner.angle)) > halfAngle)) {
         const nx = Math.cos(hitAngle);
         const ny = Math.sin(hitAngle);
         const dot = dx * nx + dy * ny;
         if (dot < 0) {
-          const sameElement = sourceElements.includes(shield.element);
           best = {
             distance: t,
             x: hx,
@@ -125,17 +239,14 @@ export function findShieldRayHit(ox, oy, dx, dy, beamOwnerId, now, maxDist, igno
 
   return best;
 }
-
-function reflectArcOffShield(arc, owner) {
+function reflectArcOffNormal(arc, owner, nx, ny) {
   const remainingDist = Math.max(120, Math.hypot(arc.targetX - arc.x, arc.targetY - arc.y));
-  const hitAngle = Math.atan2(arc.y - owner.y, arc.x - owner.x);
-  const nx = Math.cos(hitAngle);
-  const ny = Math.sin(hitAngle);
-  const inDx = Math.cos(Math.atan2(arc.targetY - arc.startY, arc.targetX - arc.startX));
-  const inDy = Math.sin(Math.atan2(arc.targetY - arc.startY, arc.targetX - arc.startX));
+  const inAngle = Math.atan2(arc.targetY - arc.startY, arc.targetX - arc.startX);
+  const inDx = Math.cos(inAngle);
+  const inDy = Math.sin(inAngle);
   const dot = inDx * nx + inDy * ny;
-  const rdx = dot < 0 ? inDx - 2 * dot * nx : Math.cos(owner.angle);
-  const rdy = dot < 0 ? inDy - 2 * dot * ny : Math.sin(owner.angle);
+  const rdx = dot < 0 ? inDx - 2 * dot * nx : nx;
+  const rdy = dot < 0 ? inDy - 2 * dot * ny : ny;
 
   arc.startX = arc.x;
   arc.startY = arc.y;
@@ -147,27 +258,32 @@ function reflectArcOffShield(arc, owner) {
   arc.trail = [{ x: arc.x, y: arc.y }];
 }
 
-export function canCastShield(player, now = performance.now()) {
-  if (!player || isPetrified(player, now)) return false;
-  return now - (player.lastShieldAt ?? -Infinity) >= SHIELD_COOLDOWN_MS;
-}
+export function startShieldHold(player, element, mode = SHIELD_MODE_DEFAULT, now = performance.now()) {
+  if (!player || isPetrified(player, now) || player.deadUntil > now) return false;
+  if (!Object.hasOwn(ELEMENT_COLORS, element)) return false;
+  const normMode = normalizeShieldMode(mode);
+  if (!player.isDummy && !spendPower(player, element, 2)) return false;
 
-export function spawnShield(player, element, now = performance.now()) {
-  if (!player || !Object.hasOwn(ELEMENT_COLORS, element)) return false;
-  if (!canCastShield(player, now)) return false;
-
-  const cost = computeSpellCost('elemental-shield');
-  if (!player.isDummy && !spendPower(player, element, cost)) return false;
-
-  player.lastShieldAt = now;
   state.shields.set(player.id, {
     ownerId: player.id,
     element,
-    startTime: now,
-    duration: SHIELD_DURATION_MS
+    mode: normMode,
+    startTime: now
   });
-
   return true;
+}
+
+export function stopShieldHold(player) {
+  if (!player) return false;
+  const had = state.shields.delete(player.id);
+  if (player.id === state.myId) state.isShielding = false;
+  return had;
+}
+
+export function setShieldModeForPlayer(player, mode) {
+  if (!player) return;
+  const shield = state.shields.get(player.id);
+  if (shield) shield.mode = normalizeShieldMode(mode);
 }
 
 export function updateShields(now, deltaSeconds = 0.016) {
@@ -175,16 +291,28 @@ export function updateShields(now, deltaSeconds = 0.016) {
 
   for (const [ownerId, shield] of state.shields) {
     const owner = state.players.get(ownerId);
-    if (!owner || owner.deadUntil > now || now - shield.startTime >= shield.duration) {
+    if (!owner || owner.deadUntil > now || isPetrified(owner, now)) {
       state.shields.delete(ownerId);
+      if (ownerId === state.myId) state.isShielding = false;
       continue;
+    }
+
+    const mode = normalizeShieldMode(shield.mode);
+    if (!state.hostConn && !owner.isDummy) {
+      const drain = computeSpellCost('elemental-shield', { shieldMode: mode }) * deltaSeconds;
+      if (!spendPower(owner, shield.element, drain)) {
+        state.shields.delete(ownerId);
+        if (ownerId === state.myId) state.isShielding = false;
+        continue;
+      }
     }
 
     for (const [arcId, arc] of state.arcProjectiles) {
       if (arc.reflectedBy === ownerId && now - (arc.lastReflectedAt || 0) < 180) continue;
-      if (isPointInShieldArc(arc.x, arc.y, owner, PROJECTILE_RADIUS + 10)) {
+      const hit = getShieldContact(arc.x, arc.y, owner, mode, PROJECTILE_RADIUS + 8);
+      if (hit.hit) {
         if (isFriendlyOwner(arc.ownerId, ownerId) && arc.element === shield.element) {
-          reflectArcOffShield(arc, owner);
+          reflectArcOffNormal(arc, owner, hit.nx, hit.ny);
         } else {
           state.arcProjectiles.delete(arcId);
         }
@@ -193,11 +321,12 @@ export function updateShields(now, deltaSeconds = 0.016) {
 
     for (const [projId, proj] of state.projectiles) {
       const projOwnerId = proj.ownerId || projId.split(':')[0];
-      if (isPointInShieldArc(proj.x, proj.y, owner, (proj.radius ?? PROJECTILE_RADIUS) + 10)) {
+      const hit = getShieldContact(proj.x, proj.y, owner, mode, (proj.radius ?? PROJECTILE_RADIUS) + 8);
+      if (hit.hit) {
         if (isFriendlyOwner(projOwnerId, ownerId) && proj.element === shield.element) {
           const speed = Math.hypot(proj.vx || 0, proj.vy || 0) || 460;
-          proj.vx = Math.cos(owner.angle) * speed;
-          proj.vy = Math.sin(owner.angle) * speed;
+          proj.vx = hit.nx * speed;
+          proj.vy = hit.ny * speed;
         } else {
           state.projectiles.delete(projId);
         }
@@ -207,23 +336,27 @@ export function updateShields(now, deltaSeconds = 0.016) {
     if (!state.hostConn) {
       for (const other of state.players.values()) {
         if (other.id === ownerId || other.deadUntil > now) continue;
-        if (!isPointInShieldArc(other.x, other.y, owner, PLAYER_HIT_RADIUS + 12)) continue;
+        const hit = getShieldContact(other.x, other.y, owner, mode, PLAYER_HIT_RADIUS + 10);
+        if (!hit.hit) continue;
 
         const otherShield = state.shields.get(other.id);
-        const otherActive = otherShield && (now - otherShield.startTime < otherShield.duration);
-        const shieldsMeet = otherActive && isPointInShieldArc(owner.x, owner.y, other, PLAYER_HIT_RADIUS + 16);
+        const reverseHit = otherShield
+          ? getShieldContact(owner.x, owner.y, other, otherShield.mode, PLAYER_HIT_RADIUS + 14)
+          : { hit: false, nx: -hit.nx, ny: -hit.ny };
+        const shieldsMeet = reverseHit.hit;
         const speed = shieldsMeet ? SHIELD_KNOCKBACK_SPEED * SHIELD_CLASH_MULTIPLIER : SHIELD_KNOCKBACK_SPEED;
 
-        applyKnockbackImpulse(other, owner.x, owner.y, owner.angle, speed, now);
+        applyKnockbackImpulse(other, hit.nx, hit.ny, speed, now);
         if (shieldsMeet) {
-          applyKnockbackImpulse(owner, other.x, other.y, other.angle, speed, now);
+          applyKnockbackImpulse(owner, reverseHit.nx, reverseHit.ny, speed, now);
         }
       }
 
       for (const target of scene.targets || []) {
         if (target.static) continue;
-        if (isPointInShieldArc(target.x, target.y, owner, (target.radius ?? 24) + 12)) {
-          applyKnockbackImpulse(target, owner.x, owner.y, owner.angle, SHIELD_KNOCKBACK_SPEED, now);
+        const hit = getShieldContact(target.x, target.y, owner, mode, (target.radius ?? 24) + 10);
+        if (hit.hit) {
+          applyKnockbackImpulse(target, hit.nx, hit.ny, SHIELD_KNOCKBACK_SPEED, now);
         }
       }
     }
@@ -238,23 +371,53 @@ export function drawShields(ctx, now) {
   for (const [ownerId, shield] of state.shields) {
     const owner = state.players.get(ownerId);
     if (!owner || owner.deadUntil > now) continue;
-    const remaining = Math.max(0, 1 - (now - shield.startTime) / shield.duration);
+    const mode = normalizeShieldMode(shield.mode);
     const color = ELEMENT_COLORS[shield.element] || '#f8fafc';
+    const pulse = 0.8 + Math.sin(now / 90) * 0.12;
 
     ctx.save();
-    ctx.globalAlpha = 0.25 + 0.55 * remaining;
+    ctx.globalAlpha = pulse;
     ctx.strokeStyle = color;
     ctx.lineWidth = 7;
     ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.arc(owner.x, owner.y, SHIELD_RADIUS, owner.angle - SHIELD_HALF_ANGLE, owner.angle + SHIELD_HALF_ANGLE);
-    ctx.stroke();
 
-    ctx.strokeStyle = '#f8fafc';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(owner.x, owner.y, SHIELD_RADIUS + 3, owner.angle - SHIELD_HALF_ANGLE * 0.85, owner.angle + SHIELD_HALF_ANGLE * 0.85);
-    ctx.stroke();
+    if (mode === 'line' || mode === 'front-back') {
+      const segs = getShieldLineSegments(owner, mode);
+      for (const s of segs) {
+        ctx.beginPath();
+        ctx.moveTo(s.ax, s.ay);
+        ctx.lineTo(s.bx, s.by);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 2;
+      for (const s of segs) {
+        ctx.beginPath();
+        ctx.moveTo(s.ax + s.nx * 3, s.ay + s.ny * 3);
+        ctx.lineTo(s.bx + s.nx * 3, s.by + s.ny * 3);
+        ctx.stroke();
+      }
+    } else {
+      const halfAngle = getArcHalfAngleForMode(mode);
+      ctx.beginPath();
+      ctx.arc(owner.x, owner.y, SHIELD_RADIUS, owner.angle - halfAngle, owner.angle + halfAngle);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(owner.x, owner.y, SHIELD_RADIUS + 3, owner.angle - halfAngle * 0.9, owner.angle + halfAngle * 0.9);
+      ctx.stroke();
+    }
+
+    if (owner.id === state.myId) {
+      ctx.globalAlpha = 0.92;
+      ctx.font = '700 11px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillText(SHIELD_MODE_LABELS[mode] || '1/3 Circle', owner.x, owner.y + PLAYER_SIZE / 2 + 18);
+    }
+
     ctx.restore();
   }
 }

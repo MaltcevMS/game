@@ -1,6 +1,6 @@
 import {
   ELEMENT_COLORS, ELEMENT_ORDER, PLAYER_COLORS, DEFAULT_PLAYER_COLOR,
-  AOE_DURATION_MS, SHIELD_DURATION_MS
+  AOE_DURATION_MS
 } from '../config.js';
 import { state } from '../state.js';
 import { getActiveScene, applyScene } from '../scenes/scene-manager.js';
@@ -65,7 +65,7 @@ export function getWorldState() {
       startRadius: w.startRadius, maxRadius: w.maxRadius
     })),
     shields: Array.from(state.shields.values(), (s) => ({
-      ownerId: s.ownerId, element: s.element, age: Math.max(0, now - s.startTime), duration: s.duration
+      ownerId: s.ownerId, element: s.element, mode: s.mode || 'third', age: Math.max(0, now - s.startTime)
     })),
     walls: Array.from(state.walls.values(), (w) => ({
       id: w.id, ownerId: w.ownerId, element: w.element, x: w.x, y: w.y,
@@ -123,6 +123,7 @@ export function applyWorldState(message) {
     state.isAimingArc = false;
     state.isAimingWall = false;
     state.isChargingCircle = false;
+    state.isShielding = false;
     state.isBeaming = false;
     setElementSelectionLocked(false);
   }
@@ -162,6 +163,7 @@ export function applyWorldState(message) {
           }
         }
         local.deadUntil = deadFor > 0 ? now + deadFor : 0;
+        local.pushedUntil = pushedFor > 0 ? now + pushedFor : 0;
         local.petrifiedUntil = now + petrifiedFor;
         local.hitUntil = now + hitFor;
         local.activeBuff = activeBuff;
@@ -174,6 +176,7 @@ export function applyWorldState(message) {
           state.isAimingArc = false;
           state.isAimingWall = false;
           state.isChargingCircle = false;
+          state.isShielding = false;
           state.isBeaming = false;
           local.isAimingArc = false;
           local.isBeaming = false;
@@ -275,15 +278,22 @@ export function applyWorldState(message) {
     for (const s of message.shields) {
       if (!s || typeof s.ownerId !== 'string' || !Object.hasOwn(ELEMENT_COLORS, s.element)) continue;
       activeOwners.add(s.ownerId);
-      if (!state.shields.has(s.ownerId)) {
+      const existing = state.shields.get(s.ownerId);
+      if (!existing) {
         state.shields.set(s.ownerId, {
-          ownerId: s.ownerId, element: s.element,
-          startTime: now - Math.max(0, s.age || 0), duration: s.duration || SHIELD_DURATION_MS
+          ownerId: s.ownerId, element: s.element, mode: s.mode || 'third',
+          startTime: now - Math.max(0, s.age || 0)
         });
+      } else {
+        existing.element = s.element;
+        existing.mode = s.mode || 'third';
       }
     }
     for (const [ownerId] of state.shields) {
-      if (!activeOwners.has(ownerId) && ownerId !== state.myId) state.shields.delete(ownerId);
+      if (!activeOwners.has(ownerId)) {
+        state.shields.delete(ownerId);
+        if (ownerId === state.myId) state.isShielding = false;
+      }
     }
   }
 

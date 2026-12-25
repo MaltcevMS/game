@@ -70,16 +70,27 @@ export function computeSpellCost(spellId, params = {}) {
     return 15 + meters;
   }
 
-  if (spellId === 'elemental-shield' || spellId === 'elemental-buff') {
+  if (spellId === 'elemental-shield') {
+    const drainByShape = {
+      third: 7,
+      half: 10,
+      line: 9,
+      'front-back': 12,
+      circle: 16
+    };
+    return drainByShape[params.shieldMode] ?? 8;
+  }
+
+  if (spellId === 'elemental-buff') {
     return 15;
   }
 
   if (spellId === 'elemental-beam') {
-    return params.triple ? 24 : 8; // per second
+    return params.triple ? 24 : 8;
   }
 
   if (spellId === 'elemental-charge') {
-    return 10; // per second while holding (5 minimum on start)
+    return 10;
   }
 
   return 10;

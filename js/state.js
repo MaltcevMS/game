@@ -32,6 +32,8 @@ export const state = {
   arcCurve: ARC_CURVE_DEFAULT,
   isAimingWall: false,
   wallMode: 3,
+  isShielding: false,
+  shieldMode: 'third',
   isBeaming: false,
   beamStraight: false,
   lastBeamTickAt: 0,

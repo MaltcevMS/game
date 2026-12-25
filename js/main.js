@@ -7,7 +7,9 @@ import { spawnAoe, updateAoes } from './spells/elemental-aoe.js';
 import { spawnElementalProjectile, updateArcProjectiles, stepArcCurve } from './spells/elemental-projectile.js';
 import { startElementalCharge, releaseElementalCharge, updateElementalCharge } from './spells/elemental-charge.js';
 import { castBlink } from './spells/elemental-blink.js';
-import { spawnShield, updateShields } from './spells/elemental-shield.js';
+import {
+  startShieldHold, stopShieldHold, updateShields, stepShieldMode, setShieldModeForPlayer
+} from './spells/elemental-shield.js';
 import { castElementalBuff } from './spells/self-buffs.js';
 import { spawnWall, updateZonesAndTerrain, stepWallMode } from './spells/zones-and-terrain.js';
 import { updateStatuses } from './spells/status-effects.js';
@@ -110,7 +112,6 @@ function finishArcAim() {
   const spawned = spawnElementalProjectile(player, state.selectedElement, targetX, targetY, state.arcCurve, now, burst);
   if (spawned && state.isHost) broadcastWorldState();
 }
-
 function finishWallAim() {
   if (!state.isAimingWall) return;
   state.isAimingWall = false;
@@ -163,6 +164,26 @@ function finishElementalCharge() {
   const released = releaseElementalCharge(player, now);
   if (released && state.isHost) broadcastWorldState();
 }
+
+function finishShieldHold() {
+  if (!state.isShielding) return;
+  state.isShielding = false;
+  setElementSelectionLocked(false);
+
+  const player = state.players.get(state.myId);
+  if (state.hostConn) {
+    if (player) state.shields.delete(player.id);
+    send(state.hostConn, {
+      type: 'cast-spell',
+      spellId: 'elemental-shield-stop',
+      element: state.selectedElement
+    });
+    return;
+  }
+
+  if (stopShieldHold(player) && state.isHost) broadcastWorldState();
+}
+
 function castInstantSpell(spellId) {
   const now = performance.now();
   const player = state.players.get(state.myId);
@@ -187,7 +208,6 @@ function castInstantSpell(spellId) {
   let spawned = false;
   if (spellId === 'elemental-aoe') spawned = spawnAoe(player, state.selectedElement, targetX, targetY, now);
   else if (spellId === 'elemental-blink') spawned = castBlink(player, state.selectedElement, targetX, targetY, now);
-  else if (spellId === 'elemental-shield') spawned = spawnShield(player, state.selectedElement, now);
   else if (spellId === 'elemental-buff') spawned = castElementalBuff(player, state.selectedElement, now);
 
   if (spawned && state.isHost) broadcastWorldState();
@@ -210,6 +230,22 @@ window.addEventListener('wheel', (event) => {
     state.wallMode = stepWallMode(state.wallMode, event.deltaY);
     return;
   }
+  if (state.isShielding) {
+    state.shieldMode = stepShieldMode(state.shieldMode, event.deltaY);
+    const player = state.players.get(state.myId);
+    setShieldModeForPlayer(player, state.shieldMode);
+    if (state.hostConn) {
+      send(state.hostConn, {
+        type: 'cast-spell',
+        spellId: 'elemental-shield-mode',
+        element: state.selectedElement,
+        shieldMode: state.shieldMode
+      });
+    } else if (state.isHost) {
+      broadcastWorldState();
+    }
+    return;
+  }
   if (state.isBeaming) {
     state.beamStraight = !state.beamStraight;
     const player = state.players.get(state.myId);
@@ -222,7 +258,6 @@ window.addEventListener('wheel', (event) => {
   const next = ELEMENT_ORDER[(idx + dir + ELEMENT_ORDER.length) % ELEMENT_ORDER.length];
   selectElement(next);
 }, { passive: false });
-
 window.addEventListener('keydown', (event) => {
   if (event.code === 'Escape') {
     event.preventDefault();
@@ -230,6 +265,7 @@ window.addEventListener('keydown', (event) => {
     state.isAimingArc = false;
     state.isAimingWall = false;
     finishElementalCharge();
+    finishShieldHold();
     setMenuOpen(!state.menuOpen);
     return;
   }
@@ -250,6 +286,7 @@ window.addEventListener('blur', () => {
   finishArcAim();
   finishWallAim();
   finishElementalCharge();
+  finishShieldHold();
   stopHeldChannels();
 });
 
@@ -265,7 +302,7 @@ dom.canvas.addEventListener('pointerdown', (event) => {
   setLastUsedSlot(slot);
 
   const spellId = state.spellBindings[slot];
-  const isBusy = heldChannelSlot !== null || state.isAimingArc || state.isAimingWall || state.isChargingCircle;
+  const isBusy = heldChannelSlot !== null || state.isAimingArc || state.isAimingWall || state.isChargingCircle || state.isShielding;
 
   if (spellId === 'elemental-projectile') {
     if (isBusy) return;
@@ -291,6 +328,23 @@ dom.canvas.addEventListener('pointerdown', (event) => {
       setElementSelectionLocked(true);
       if (state.hostConn) {
         send(state.hostConn, { type: 'cast-spell', spellId: 'elemental-charge-start', element: state.selectedElement });
+      }
+      if (dom.canvas.setPointerCapture) dom.canvas.setPointerCapture(event.pointerId);
+    }
+  } else if (spellId === 'elemental-shield') {
+    if (isBusy) return;
+    if (startShieldHold(player, state.selectedElement, state.shieldMode, now)) {
+      state.isShielding = true;
+      setElementSelectionLocked(true);
+      if (state.hostConn) {
+        send(state.hostConn, {
+          type: 'cast-spell',
+          spellId: 'elemental-shield-start',
+          element: state.selectedElement,
+          shieldMode: state.shieldMode
+        });
+      } else if (state.isHost) {
+        broadcastWorldState();
       }
       if (dom.canvas.setPointerCapture) dom.canvas.setPointerCapture(event.pointerId);
     }
@@ -325,6 +379,7 @@ window.addEventListener('pointerup', (event) => {
   if (spellId === 'elemental-projectile') finishArcAim();
   if (spellId === 'elemental-wall') finishWallAim();
   if (spellId === 'elemental-charge') finishElementalCharge();
+  if (spellId === 'elemental-shield') finishShieldHold();
   if (slot === heldChannelSlot) stopHeldChannels();
 });
 window.addEventListener('pointercancel', (event) => {
@@ -332,6 +387,7 @@ window.addEventListener('pointercancel', (event) => {
   finishArcAim();
   finishWallAim();
   finishElementalCharge();
+  finishShieldHold();
   stopHeldChannels();
 });
 window.addEventListener('resize', fitArena);
@@ -345,6 +401,7 @@ resetPlayersForScene(() => {
   state.isAimingArc = false;
   state.isAimingWall = false;
   state.isChargingCircle = false;
+  state.isShielding = false;
   stopHeldChannels();
   setElementSelectionLocked(false);
 });
@@ -366,6 +423,7 @@ function frame(now) {
       state.isAimingArc = false;
       state.isAimingWall = false;
       state.isChargingCircle = false;
+      state.isShielding = false;
       stopHeldChannels();
       setElementSelectionLocked(false);
     });

@@ -9,7 +9,6 @@ export const SIGNALING_CONFIG = {
 };
 
 const PEERJS_SOURCES = [
-  './js/vendor/peerjs.min.js',
   'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js',
   'https://jsdelivr.net'
 ];
