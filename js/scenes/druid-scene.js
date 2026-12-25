@@ -35,8 +35,8 @@ export const druidScene = {
     updateDruidBoss(druidBoss, state.players, { width: this.width, height: this.height }, dt, now);
   },
 
-  onProjectileHitBoss(proj, now) {
-    return onDruidProjectileHit(druidBoss, proj, now);
+  onProjectileHitBoss(proj, now, amount = 1) {
+    return onDruidProjectileHit(druidBoss, proj, now, amount);
   },
 
   drawFloor(ctx, now) {

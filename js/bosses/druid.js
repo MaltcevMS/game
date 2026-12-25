@@ -74,7 +74,7 @@ export function applyDruidTreeSelection(boss, selectedIds, now = performance.now
   resetDruidBoss(boss, boss.homeX, boss.homeY, now);
 }
 
-export function onDruidProjectileHit(boss, proj, now) {
+export function onDruidProjectileHit(boss, proj, now, amount = 1) {
   if (!boss || boss.hp <= 0) return true;
   const el = proj?.element;
 
@@ -84,15 +84,16 @@ export function onDruidProjectileHit(boss, proj, now) {
       return true;
     }
     if (el === 'fire') {
-      boss.hp = Math.max(0, boss.hp - 2);
+      const dmg = amount * 2;
+      boss.hp = Math.max(0, boss.hp - dmg);
       boss.hitUntil = now + 160;
-      return false;
+      return { blocked: false, dealt: dmg };
     }
   }
 
-  boss.hp = Math.max(0, boss.hp - 1);
+  boss.hp = Math.max(0, boss.hp - amount);
   boss.hitUntil = now + 140;
-  return false;
+  return { blocked: false, dealt: amount };
 }
 
 export function updateDruidBoss(boss, players, arenaBounds, dt, now) {

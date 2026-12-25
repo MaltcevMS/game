@@ -261,6 +261,7 @@ export function computeBeams(now = performance.now()) {
 
   return { segments, junctions };
 }
+
 export function updateBeams(now) {
   if (state.hostConn) return;
   if (now - state.lastBeamTickAt < BEAM_TICK_MS) return;
@@ -288,19 +289,23 @@ export function updateBeams(now) {
         return;
       }
 
-      const blocked = seg.hitBoss
+      const res = seg.hitBoss
         ? scene.onProjectileHitBoss?.({ element, x: hitX, y: hitY }, now)
         : scene.onProjectileHitTarget?.(seg.hitTarget, { element, x: hitX, y: hitY }, now);
+      const blocked = res === true || res?.blocked === true;
+      const popups = typeof res?.dealt === 'number' ? res.dealt : 1;
       if (!blocked) {
-        const hitId = `beam:${++state.bossHitCount}:${idx}`;
-        state.floatingDamage.set(hitId, {
-          id: hitId,
-          element,
-          x: hitX,
-          y: hitY,
-          startTime: now,
-          duration: 900
-        });
+        for (let p = 0; p < popups; p++) {
+          const hitId = `beam:${++state.bossHitCount}:${idx}:${p}`;
+          state.floatingDamage.set(hitId, {
+            id: hitId,
+            element,
+            x: hitX + p * 12,
+            y: hitY,
+            startTime: now,
+            duration: 900
+          });
+        }
       }
     });
   }

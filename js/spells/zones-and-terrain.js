@@ -138,6 +138,10 @@ export function updateZonesAndTerrain(now) {
           applyElementStatus(target, 'fire', now, { burnMs: 2500 });
         }
       }
+      if (scene.boss && Math.hypot(wall.x - scene.boss.x, wall.y - scene.boss.y) <= wall.radius + scene.boss.radius) {
+        dealSpellDamage(id, 'fire', scene.boss.x, scene.boss.y, now, 1);
+        applyElementStatus(scene.boss, 'fire', now, { burnMs: 2500 });
+      }
       for (const other of state.players.values()) {
         if (other.id === wall.ownerId || other.deadUntil > now) continue;
         if (Math.hypot(wall.x - other.x, wall.y - other.y) <= wall.radius + PLAYER_HIT_RADIUS) {
@@ -152,6 +156,9 @@ export function updateZonesAndTerrain(now) {
         if (Math.hypot(wall.x - target.x, wall.y - target.y) <= ICE_SLOW_RADIUS + target.radius) {
           applyElementStatus(target, 'water', now, { slowMs: 900 });
         }
+      }
+      if (scene.boss && Math.hypot(wall.x - scene.boss.x, wall.y - scene.boss.y) <= ICE_SLOW_RADIUS + scene.boss.radius) {
+        applyElementStatus(scene.boss, 'water', now, { slowMs: 900 });
       }
       for (const other of state.players.values()) {
         if (other.id === wall.ownerId || other.deadUntil > now) continue;

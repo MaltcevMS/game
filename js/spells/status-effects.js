@@ -19,17 +19,21 @@ export function dealSpellDamage(sourceId, element, x, y, now = performance.now()
       s.bomb.stored += total * 0.3;
     }
     Array.from({ length: total }).forEach((_, idx) => {
-      const blocked = onHitFn();
+      const res = onHitFn();
+      const blocked = res === true || res?.blocked === true;
+      const popups = typeof res?.dealt === 'number' ? Math.max(1, res.dealt) : 1;
       if (!blocked) {
-        const hitId = `${sourceId}:${idx}:${++state.bossHitCount}`;
-        state.floatingDamage.set(hitId, {
-          id: hitId,
-          element,
-          x: entity.x + (idx - (total - 1) / 2) * 14,
-          y: entity.y,
-          startTime: now,
-          duration: 900
-        });
+        for (let p = 0; p !== popups; p++) {
+          const hitId = `${sourceId}:${idx}:${p}:${++state.bossHitCount}`;
+          state.floatingDamage.set(hitId, {
+            id: hitId,
+            element,
+            x: entity.x + (idx + p - (total + popups - 2) / 2) * 14,
+            y: entity.y,
+            startTime: now,
+            duration: 900
+          });
+        }
       }
     });
   };
