@@ -1,3 +1,117 @@
+import { ELEMENT_COLORS, PLAYER_HIT_RADIUS } from '../config.js';
+import { state, isPetrified } from '../state.js';
+import { getActiveScene } from '../scenes/scene-manager.js';
+import { dealSpellDamage, applyElementStatus } from './status-effects.js';
+import { damagePvpPlayer, hitPvpPropAt } from '../scenes/pvp-arena.js';
+import { computeSpellCost, spendPower, drawSpellCostTag } from '../elemental-power.js';
+
+const WALL_COOLDOWN_MS = 1200;
+const WALL_DURATION_MS = 6000;
+const PILLAR_RADIUS = 13;
+const PILLAR_SPACING = 30;
+const RING_COUNT = 8;
+const RING_RADIUS = 56;
+const ICE_SLOW_RADIUS = 95;
+
+export const WALL_MODES = [3, 4, 5, 6, 'circle'];
+export const WALL_MODE_DEFAULT = 3;
+
+export function normalizeWallMode(mode) {
+  return WALL_MODES.includes(mode) ? mode : WALL_MODE_DEFAULT;
+}
+
+export function stepWallMode(current, deltaY) {
+  const norm = normalizeWallMode(current);
+  const idx = WALL_MODES.indexOf(norm);
+  const dir = deltaY > 0 ? 1 : -1;
+  const nextIdx = (idx + dir + WALL_MODES.length) % WALL_MODES.length;
+  return WALL_MODES[nextIdx];
+}
+
+export function computeWallPillarPoints(centerX, centerY, angle, mode = WALL_MODE_DEFAULT) {
+  const norm = normalizeWallMode(mode);
+  const points = [];
+
+  if (norm === 'circle') {
+    for (let i = 0; i < RING_COUNT; i++) {
+      const a = angle + (Math.PI * 2 * i) / RING_COUNT;
+      points.push({
+        x: centerX + Math.cos(a) * RING_RADIUS,
+        y: centerY + Math.sin(a) * RING_RADIUS
+      });
+    }
+    return points;
+  }
+
+  const count = Number(norm) || 3;
+  const perpX = -Math.sin(angle);
+  const perpY = Math.cos(angle);
+  for (let i = 0; i < count; i++) {
+    const offset = (i - (count - 1) / 2) * PILLAR_SPACING;
+    points.push({
+      x: centerX + perpX * offset,
+      y: centerY + perpY * offset
+    });
+  }
+  return points;
+}
+
+export function spawnWall(player, element, x, y, now = performance.now(), angle = null, mode = WALL_MODE_DEFAULT) {
+  if (!player || isPetrified(player, now) || !Object.hasOwn(ELEMENT_COLORS, element)) return false;
+  if (now - (player.lastWallAt ?? -Infinity) < WALL_COOLDOWN_MS) return false;
+
+  const dist = Math.hypot(x - player.x, y - player.y);
+  const cost = computeSpellCost('elemental-wall', { dist, wallMode: mode });
+  if (!player.isDummy && !spendPower(player, element, cost)) return false;
+
+  player.lastWallAt = now;
+
+  const scene = getActiveScene();
+  const castAngle = Number.isFinite(angle) ? angle : Math.atan2(y - player.y, x - player.x);
+  player.angle = castAngle;
+  const passable = element === 'fire';
+  const rawPoints = computeWallPillarPoints(x, y, castAngle, mode);
+
+  rawPoints.forEach((pt, idx) => {
+    const wx = Math.max(PILLAR_RADIUS, Math.min(scene.width - PILLAR_RADIUS, pt.x));
+    const wy = Math.max(PILLAR_RADIUS, Math.min(scene.height - PILLAR_RADIUS, pt.y));
+    const id = `wall:${player.id}:${now}:${idx}`;
+    const wall = {
+      id,
+      ownerId: player.id,
+      element,
+      x: wx,
+      y: wy,
+      radius: PILLAR_RADIUS,
+      passable,
+      startTime: now,
+      duration: WALL_DURATION_MS,
+      nextTickAt: now + 350,
+      obstacleRef: passable ? null : { x: wx, y: wy, radius: PILLAR_RADIUS, kind: 'wall', wallId: id }
+    };
+    if (wall.obstacleRef) scene.obstacles.push(wall.obstacleRef);
+    state.walls.set(id, wall);
+  });
+
+  return true;
+}
+
+export function destroyIceWallAt(x, y, radius = 12) {
+  const scene = getActiveScene();
+  let destroyed = false;
+  for (const [id, wall] of state.walls) {
+    if (wall.element !== 'water') continue;
+    if (Math.hypot(x - wall.x, y - wall.y) <= wall.radius + radius) {
+      if (wall.obstacleRef) {
+        const idx = scene.obstacles.indexOf(wall.obstacleRef);
+        if (idx !== -1) scene.obstacles.splice(idx, 1);
+      }
+      state.walls.delete(id);
+      destroyed = true;
+    }
+  }
+  return destroyed;
+}
 export function updateZonesAndTerrain(now) {
   const scene = getActiveScene();
 
@@ -91,95 +205,5 @@ export function drawZonesAndTerrain(ctx, now) {
     ctx.arc(wall.x, wall.y, wall.radius, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
-  }
-}
-import { PLAYER_SIZE, PLAYER_HIT_RADIUS, MOVE_SPEED, DEFAULT_PLAYER_COLOR } from './config.js';
-import { state, isPetrified } from './state.js';
-import { getActiveScene, resolveSceneObstacleCollisions } from './scenes/scene-manager.js';
-import { resolveBridgeRiverWalkBarrier } from './scenes/pvp-arena.js';
-import { getActiveBuffElement } from './spells/self-buffs.js';
-import { getChargeSpeedMultiplier } from './spells/elemental-charge.js';
-import { createPowerPools, regeneratePlayerPower } from './elemental-power.js';
-
-export { updateLocalBeamState, computeBeams, updateBeams } from './spells/elemental-beam.js';
-
-export function createPlayer(id) {
-  const scene = getActiveScene();
-  const bossRadius = scene.boss?.radius ?? 45;
-  const angle = Math.random() * Math.PI * 2;
-  const distance = bossRadius + PLAYER_HIT_RADIUS + 20 + Math.random() * 60;
-  const spawn = typeof scene.getSpawnPoint === 'function'
-    ? scene.getSpawnPoint(state.players.size)
-    : { x: scene.width / 2 + Math.cos(angle) * distance, y: scene.height / 2 + Math.sin(angle) * distance };
-
-  const player = {
-    id,
-    name: id === state.myId ? state.playerName : '',
-    color: id === state.myId ? state.playerColor : DEFAULT_PLAYER_COLOR,
-    x: spawn.x,
-    y: spawn.y,
-    angle: 0,
-    hp: 10,
-    power: createPowerPools(),
-    deadUntil: 0,
-    petrifiedUntil: 0,
-    hitUntil: 0,
-    chargeElement: 'fire',
-    isCharging: false,
-    chargeRatio: 0,
-    comboElements: [],
-    isBeaming: false,
-    beamElement: 'fire'
-  };
-  resolveSceneObstacleCollisions(player, PLAYER_HIT_RADIUS);
-  return player;
-}
-
-export function updatePlayer(deltaSeconds, now) {
-  for (const p of state.players.values()) {
-    regeneratePlayerPower(p, deltaSeconds);
-  }
-
-  const player = state.players.get(state.myId);
-  if (!player) return;
-  const scene = getActiveScene();
-
-  if (isPetrified(player, now) || (player.deadUntil > now)) {
-    state.isBeaming = false;
-    player.isBeaming = false;
-    state.camera.x = player.x;
-    state.camera.y = player.y;
-    return;
-  }
-
-  player.angle = Math.atan2(state.mouse.y - player.y, state.mouse.x - player.x);
-  const horizontal = Number(state.keys.has('KeyD') || state.keys.has('ArrowRight'))
-    - Number(state.keys.has('KeyA') || state.keys.has('ArrowLeft'));
-  const vertical = Number(state.keys.has('KeyS') || state.keys.has('ArrowDown'))
-    - Number(state.keys.has('KeyW') || state.keys.has('ArrowUp'));
-  const length = Math.hypot(horizontal, vertical) || 1;
-  const sceneMult = typeof scene.getSpeedMultiplier === 'function' ? scene.getSpeedMultiplier(player) : 1;
-  const buffMult = getActiveBuffElement(player, now) === 'water' ? 1.35 : 1;
-  const chargeMult = getChargeSpeedMultiplier(player);
-  const speed = MOVE_SPEED * sceneMult * buffMult * chargeMult;
-
-  const prevX = player.x;
-  const prevY = player.y;
-
-  player.x = Math.max(PLAYER_SIZE / 2, Math.min(scene.width - PLAYER_SIZE / 2, player.x + (horizontal / length) * speed * deltaSeconds));
-  player.y = Math.max(PLAYER_SIZE / 2, Math.min(scene.height - PLAYER_SIZE / 2, player.y + (vertical / length) * speed * deltaSeconds));
-  resolveBridgeRiverWalkBarrier(prevX, prevY, player);
-  resolveSceneObstacleCollisions(player, PLAYER_HIT_RADIUS);
-  player.x = Math.max(PLAYER_SIZE / 2, Math.min(scene.width - PLAYER_SIZE / 2, player.x));
-  player.y = Math.max(PLAYER_SIZE / 2, Math.min(scene.height - PLAYER_SIZE / 2, player.y));
-
-  state.camera.x = player.x;
-  state.camera.y = player.y;
-  player.angle = Math.atan2(state.mouse.y - player.y, state.mouse.x - player.x);
-}
-
-export function updateFloatingDamage(now) {
-  for (const [id, hit] of state.floatingDamage) {
-    if (now - hit.startTime >= hit.duration) state.floatingDamage.delete(id);
   }
 }
