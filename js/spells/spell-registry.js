@@ -14,30 +14,29 @@ export const DEFAULT_BINDINGS = {
 };
 
 const ELEMENTAL_PROJECTILE_ICON_SVG = `<svg viewBox="0 0 36 36" width="24" height="24" aria-hidden="true" style="display:block">
-  <defs>
-    <linearGradient id="epTailGrad" x1="0%" y1="100%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#ef4444" stop-opacity="0" />
-      <stop offset="100%" stop-color="#ef4444" stop-opacity="0.95" />
-    </linearGradient>
-  </defs>
-  <polygon points="4,32 19,12 24,17" fill="url(#epTailGrad)" />
-  <circle cx="24" cy="12" r="7.5" fill="#ef4444" stroke="#f8fafc" stroke-width="2.4" />
+  <polygon points="4,32 19,12 24,17" fill="currentColor" fill-opacity="0.45" />
+  <circle cx="24" cy="12" r="7.5" fill="currentColor" stroke="#f8fafc" stroke-width="2.4" />
 </svg>`;
 
 const ELEMENTAL_AOE_ICON_SVG = `<svg viewBox="0 0 36 36" width="24" height="24" aria-hidden="true" style="display:block">
-  <circle cx="18" cy="18" r="14" fill="rgba(239, 68, 68, 0.25)" stroke="#ef4444" stroke-width="2.2" />
+  <circle cx="18" cy="18" r="14" fill="currentColor" fill-opacity="0.25" stroke="currentColor" stroke-width="2.2" />
   <circle cx="18" cy="18" r="7.5" fill="none" stroke="rgba(248, 250, 252, 0.45)" stroke-width="1.3" />
 </svg>`;
 
 const ELEMENTAL_BEAM_ICON_SVG = `<svg viewBox="0 0 36 36" width="24" height="24" aria-hidden="true" style="display:block">
-  <path d="M 6 30 C 10 14, 26 22, 30 6" fill="none" stroke="rgba(239, 68, 68, 0.35)" stroke-width="8" stroke-linecap="round" />
-  <path d="M 6 30 C 10 14, 26 22, 30 6" fill="none" stroke="#ef4444" stroke-width="3.6" stroke-linecap="round" />
+  <path d="M 6 30 C 10 14, 26 22, 30 6" fill="none" stroke="currentColor" stroke-opacity="0.35" stroke-width="8" stroke-linecap="round" />
+  <path d="M 6 30 C 10 14, 26 22, 30 6" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" />
+</svg>`;
+
+const ELEMENTAL_SHIELD_ICON_SVG = `<svg viewBox="0 0 36 36" width="24" height="24" aria-hidden="true" style="display:block">
+  <path d="M 6 24 A 15 15 0 0 1 30 24" fill="none" stroke="currentColor" stroke-width="5.2" stroke-linecap="round" />
+  <path d="M 7.5 22.8 A 14 14 0 0 1 28.5 22.8" fill="none" stroke="#f8fafc" stroke-opacity="0.78" stroke-width="1.6" stroke-linecap="round" />
 </svg>`;
 
 const ELEMENTAL_WALL_ICON_SVG = `<svg viewBox="0 0 36 36" width="24" height="24" aria-hidden="true" style="display:block">
-  <circle cx="9" cy="18" r="4.6" fill="#ef4444" />
-  <circle cx="18" cy="18" r="4.6" fill="#ef4444" />
-  <circle cx="27" cy="18" r="4.6" fill="#ef4444" />
+  <circle cx="9" cy="18" r="4.6" fill="currentColor" />
+  <circle cx="18" cy="18" r="4.6" fill="currentColor" />
+  <circle cx="27" cy="18" r="4.6" fill="currentColor" />
 </svg>`;
 
 export const SPELLS = [
@@ -75,7 +74,8 @@ export const SPELLS = [
     id: 'elemental-shield',
     name: 'Elemental Shield',
     category: 'Self Buffs & Stances',
-    icon: '💠',
+    icon: '🛡️',
+    iconHtml: ELEMENTAL_SHIELD_ICON_SVG,
     description: 'Blocks a portion of incoming damage from the selected element.',
     tags: ['SHIELD', 'MITIGATION', 'ELEMENTAL'],
     implemented: true

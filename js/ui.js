@@ -166,15 +166,27 @@ export function cycleLastUsedSlotSpell(dir = 1) {
 }
 
 export function renderBottomHud() {
-  const color = ELEMENT_COLORS[state.selectedElement] || '#f8fafc';
+    const color = ELEMENT_COLORS[state.selectedElement] || '#ef4444';
   for (const wrap of document.querySelectorAll('.hud-slot-wrap')) {
     const slot = wrap.dataset.hudSlot;
     const spell = getSpellById(state.spellBindings[slot]);
     const isActive = state.lastUsedSlot === slot;
     wrap.classList.toggle('is-active', isActive);
+
     const box = wrap.querySelector('.hud-spell-box');
-    if (box) box.style.borderColor = isActive ? color : '';
-    applySpellIcon(wrap.querySelector('[data-hud-icon]'), spell);
+    if (box) {
+      box.style.borderColor = color;
+      box.style.color = color;
+      box.style.backgroundColor = `${color}22`;
+      box.style.boxShadow = isActive ? `0 0 12px ${color}66` : `0 0 6px ${color}33`;
+    }
+
+    const iconEl = wrap.querySelector('[data-hud-icon]');
+    if (iconEl) {
+      iconEl.style.color = color;
+      applySpellIcon(iconEl, spell);
+    }
+
     for (const btn of wrap.querySelectorAll('.hud-cycle-btn')) btn.hidden = !isActive;
   }
 
@@ -232,7 +244,9 @@ function renderMouseSlots() {
   for (const slotBtn of document.querySelectorAll('.mouse-slot')) {
     const slot = slotBtn.dataset.slot;
     const spell = getSpellById(draftBindings[slot]);
-    applySpellIcon(slotBtn.querySelector('[data-slot-icon]'), spell);
+    const iconEl = slotBtn.querySelector('[data-slot-icon]');
+    if (iconEl) iconEl.style.color = '#ef4444';
+    applySpellIcon(iconEl, spell);
     const nameEl = slotBtn.querySelector('[data-slot-name]');
     const catEl = slotBtn.querySelector('[data-slot-cat]');
     if (nameEl) nameEl.textContent = spell.name;
@@ -294,7 +308,7 @@ function renderGrimoireBody() {
     tr.innerHTML = `
       <td>
         <div class="cell-ability">
-          <span class="ability-icon-box">${spell.iconHtml || spell.icon}</span>
+          <span class="ability-icon-box" style="color:#ef4444">${spell.iconHtml || spell.icon}</span>
           <span class="ability-name">${spell.name}</span>
         </div>
       </td>
