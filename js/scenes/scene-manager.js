@@ -1,9 +1,9 @@
 import { CANVAS_WIDTH, CANVAS_HEIGHT, PLAYER_SIZE, PLAYER_HIT_RADIUS } from '../config.js';
 import { state } from '../state.js';
-import { arenaScene } from './arena.js';
+import { arenaScene } from './arena-scene.js';
 import { dummyRoomScene } from './dummy-room.js';
-import { gorgonaScene } from './gorgona.js';
-import { radialStrikeScene } from './vortex.js';
+import { gorgonaScene } from './gorgona-scene.js';
+import { radialStrikeScene } from './vortex-scene.js';
 import { pvpArenaScene } from './pvp-arena.js';
 import { beaconRoomScene } from './beacon-room.js';
 
