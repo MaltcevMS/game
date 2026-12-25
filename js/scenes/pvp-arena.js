@@ -100,6 +100,26 @@ export function isInPvpRiver(x, y) {
   return Math.abs(x - river.x) <= river.halfW;
 }
 
+export function resolveBridgeRiverWalkBarrier(prevX, prevY, player) {
+  if (state.activeSceneId !== 'pvp-arena' || !player) return;
+  const wasBridge = isOnPvpBridge(prevX, prevY);
+  const wasRiver = isInPvpRiver(prevX, prevY);
+  const nowBridge = isOnPvpBridge(player.x, player.y);
+  const nowRiver = isInPvpRiver(player.x, player.y);
+
+  if ((wasBridge && nowRiver) || (wasRiver && nowBridge)) {
+    const tryXValid = !((wasBridge && isInPvpRiver(player.x, prevY)) || (wasRiver && isOnPvpBridge(player.x, prevY)));
+    const tryYValid = !((wasBridge && isInPvpRiver(prevX, player.y)) || (wasRiver && isOnPvpBridge(prevX, player.y)));
+    if (tryXValid) {
+      player.y = prevY;
+    } else if (tryYValid) {
+      player.x = prevX;
+    } else {
+      player.x = prevX;
+      player.y = prevY;
+    }
+  }
+}
 function rebuildObstacles(scene) {
   const activeRocks = ROCKS.map((r) => ({ x: r.x, y: r.y, radius: r.radius, kind: 'rock' }));
   const activeTrees = trees
@@ -110,6 +130,7 @@ function rebuildObstacles(scene) {
     .map((c) => ({ x: c.x, y: c.y, radius: c.radius, kind: 'crate', ref: c }));
   scene.obstacles = [...activeRocks, ...activeTrees, ...activeCrates];
 }
+
 export function damagePvpPlayer(targetPlayer, ownerId, element, hitX, hitY, now, amount = 1) {
   if (state.activeSceneId !== 'pvp-arena') return false;
   if (!targetPlayer || targetPlayer.id === ownerId || targetPlayer.deadUntil > now) return false;
@@ -159,8 +180,10 @@ export function hitPvpPropAt(x, y, radius, element, now) {
     }
 
     if (Math.hypot(x - tree.x, y - tree.y) <= tree.radius + radius) {
-      if (element === 'fire' && tree.frozenUntil <= now) {
-        if (tree.state === 'healthy') {
+      if (element === 'fire') {
+        if (tree.frozenUntil > now) {
+          tree.frozenUntil = 0;
+        } else if (tree.state === 'healthy') {
           tree.state = 'ignited';
           tree.ignitedAt = now;
         }
