@@ -172,9 +172,9 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
   // Overlapping leaves swept gently backward (+Y) behind the brow
   const leafPalette = ['#15803d', '#16a34a', '#22c55e', '#4ade80', '#65a30d', '#84cc16'];
   const rows = [
-    { y: -r * 0.34, count: 6, span: r * 0.56, len: 18, wid: 7.5 },
-    { y: -r * 0.12, count: 7, span: r * 0.68, len: 20, wid: 8.0 },
-    { y: r * 0.12, count: 8, span: r * 0.72, len: 20, wid: 8.0 },
+    { y: -r * 0.28, count: 6, span: r * 0.56, len: 18, wid: 7.5 },
+    { y: -r * 0.08, count: 7, span: r * 0.68, len: 20, wid: 8.0 },
+    { y: r * 0.14, count: 8, span: r * 0.72, len: 20, wid: 8.0 },
     { y: r * 0.34, count: 7, span: r * 0.62, len: 19, wid: 7.5 },
     { y: r * 0.52, count: 5, span: r * 0.42, len: 17, wid: 7.0 }
   ];
@@ -189,63 +189,63 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
     }
   });
 
-  // Expressive Eyes (White Sclera + Golden-Amber Iris + Black Border + Eyebrows)
+  // Expressive Eyes (White Sclera + Orange Iris + Brown Center + Eyebrows Above on +Y)
   for (const side of [-1, 1]) {
     ctx.save();
-    ctx.translate(side * 12, -r * 0.56);
+    ctx.translate(side * 12, -r * 0.58);
     ctx.scale(side, 1);
 
-    // Tapered dark-green eyebrow angled slightly down toward center
+    // Tapered dark-green eyebrow on the forehead (+Y) side of the eye
     ctx.beginPath();
-    ctx.moveTo(-7, -4.5);
-    ctx.quadraticCurveTo(0, -8.5, 8.5, -6.5);
-    ctx.quadraticCurveTo(0, -6.0, -7, -2.5);
+    ctx.moveTo(-7.5, 4.2);
+    ctx.quadraticCurveTo(0, 8.8, 9.0, 6.2);
+    ctx.quadraticCurveTo(0, 6.2, -7.5, 2.6);
     ctx.closePath();
     ctx.fillStyle = '#052e16';
     ctx.fill();
 
-    // Almond eye path
+    // Almond eye opening
     ctx.beginPath();
-    ctx.moveTo(-7.2, 0.5);
-    ctx.quadraticCurveTo(0, -5.2, 7.2, 0.2);
-    ctx.quadraticCurveTo(0, 4.8, -7.2, 0.5);
+    ctx.moveTo(-7.5, -0.4);
+    ctx.quadraticCurveTo(0, 5.6, 7.5, 0.2);
+    ctx.quadraticCurveTo(0, -5.2, -7.5, -0.4);
     ctx.closePath();
 
-    // White sclera
-    ctx.fillStyle = '#f8fafc';
+    // 1. White sclera fill
+    ctx.fillStyle = '#ffffff';
     ctx.fill();
 
     // Clip iris & pupil inside eye opening
     ctx.save();
     ctx.clip();
 
-    // Golden-amber iris
+    // 2. Orange-gold iris circle
     ctx.beginPath();
-    ctx.arc(0, -0.4, 3.8, 0, Math.PI * 2);
+    ctx.arc(0, 0.5, 4.2, 0, Math.PI * 2);
     ctx.fillStyle = '#f59e0b';
     ctx.fill();
     ctx.strokeStyle = '#92400e';
     ctx.lineWidth = 0.8;
     ctx.stroke();
 
-    // Dark pupil
+    // 3. Brown center pupil
     ctx.beginPath();
-    ctx.arc(0, -0.5, 1.8, 0, Math.PI * 2);
-    ctx.fillStyle = '#1c1917';
+    ctx.arc(0, 0.6, 2.1, 0, Math.PI * 2);
+    ctx.fillStyle = '#451a03';
     ctx.fill();
 
-    // Specular white highlight dot
+    // Crisp white catchlight dot
     ctx.beginPath();
-    ctx.arc(-1.1, -1.6, 1.0, 0, Math.PI * 2);
+    ctx.arc(-1.2, 1.8, 1.05, 0, Math.PI * 2);
     ctx.fillStyle = '#ffffff';
     ctx.fill();
     ctx.restore();
 
-    // Crisp black eye border
+    // 4. Crisp black eye border
     ctx.beginPath();
-    ctx.moveTo(-7.2, 0.5);
-    ctx.quadraticCurveTo(0, -5.2, 7.2, 0.2);
-    ctx.quadraticCurveTo(0, 4.8, -7.2, 0.5);
+    ctx.moveTo(-7.5, -0.4);
+    ctx.quadraticCurveTo(0, 5.6, 7.5, 0.2);
+    ctx.quadraticCurveTo(0, -5.2, -7.5, -0.4);
     ctx.closePath();
     ctx.strokeStyle = '#090d16';
     ctx.lineWidth = 1.6;
