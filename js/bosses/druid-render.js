@@ -169,28 +169,14 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
   ctx.lineWidth = 2.5;
   ctx.stroke();
 
-  // Small glowing forest-spirit eyes peeking beneath the front leaf fringe
-  for (const eyeX of [-11, 11]) {
-    const eyeY = -r * 0.62;
-    ctx.beginPath();
-    ctx.ellipse(eyeX, eyeY, 4.2, 3.2, eyeX < 0 ? 0.18 : -0.18, 0, Math.PI * 2);
-    ctx.fillStyle = '#052e16';
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.ellipse(eyeX, eyeY - 0.4, 2.8, 2.0, eyeX < 0 ? 0.18 : -0.18, 0, Math.PI * 2);
-    ctx.fillStyle = '#fef08a';
-    ctx.fill();
-  }
-
-  // Overlapping leaves swept gently backward (+Y) like layered hair/foliage
+  // Overlapping leaves swept gently backward (+Y) behind the brow
   const leafPalette = ['#15803d', '#16a34a', '#22c55e', '#4ade80', '#65a30d', '#84cc16'];
   const rows = [
-    { y: -r * 0.52, count: 5, span: r * 0.48, len: 18, wid: 7.5 },
-    { y: -r * 0.30, count: 7, span: r * 0.66, len: 20, wid: 8.0 },
-    { y: -r * 0.06, count: 8, span: r * 0.72, len: 20, wid: 8.0 },
-    { y: r * 0.18, count: 7, span: r * 0.64, len: 19, wid: 7.5 },
-    { y: r * 0.42, count: 5, span: r * 0.44, len: 17, wid: 7.0 }
+    { y: -r * 0.34, count: 6, span: r * 0.56, len: 18, wid: 7.5 },
+    { y: -r * 0.12, count: 7, span: r * 0.68, len: 20, wid: 8.0 },
+    { y: r * 0.12, count: 8, span: r * 0.72, len: 20, wid: 8.0 },
+    { y: r * 0.34, count: 7, span: r * 0.62, len: 19, wid: 7.5 },
+    { y: r * 0.52, count: 5, span: r * 0.42, len: 17, wid: 7.0 }
   ];
   rows.forEach((row, ri) => {
     for (let i = 0; i < row.count; i++) {
@@ -202,6 +188,71 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
       drawLeaf(ctx, lx, ly, row.len, row.wid, leafAngle, fill);
     }
   });
+
+  // Expressive Eyes (White Sclera + Golden-Amber Iris + Black Border + Eyebrows)
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.translate(side * 12, -r * 0.56);
+    ctx.scale(side, 1);
+
+    // Tapered dark-green eyebrow angled slightly down toward center
+    ctx.beginPath();
+    ctx.moveTo(-7, -4.5);
+    ctx.quadraticCurveTo(0, -8.5, 8.5, -6.5);
+    ctx.quadraticCurveTo(0, -6.0, -7, -2.5);
+    ctx.closePath();
+    ctx.fillStyle = '#052e16';
+    ctx.fill();
+
+    // Almond eye path
+    ctx.beginPath();
+    ctx.moveTo(-7.2, 0.5);
+    ctx.quadraticCurveTo(0, -5.2, 7.2, 0.2);
+    ctx.quadraticCurveTo(0, 4.8, -7.2, 0.5);
+    ctx.closePath();
+
+    // White sclera
+    ctx.fillStyle = '#f8fafc';
+    ctx.fill();
+
+    // Clip iris & pupil inside eye opening
+    ctx.save();
+    ctx.clip();
+
+    // Golden-amber iris
+    ctx.beginPath();
+    ctx.arc(0, -0.4, 3.8, 0, Math.PI * 2);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fill();
+    ctx.strokeStyle = '#92400e';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    // Dark pupil
+    ctx.beginPath();
+    ctx.arc(0, -0.5, 1.8, 0, Math.PI * 2);
+    ctx.fillStyle = '#1c1917';
+    ctx.fill();
+
+    // Specular white highlight dot
+    ctx.beginPath();
+    ctx.arc(-1.1, -1.6, 1.0, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.restore();
+
+    // Crisp black eye border
+    ctx.beginPath();
+    ctx.moveTo(-7.2, 0.5);
+    ctx.quadraticCurveTo(0, -5.2, 7.2, 0.2);
+    ctx.quadraticCurveTo(0, 4.8, -7.2, 0.5);
+    ctx.closePath();
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    ctx.restore();
+  }
 
   // 5. Floating Golden Forest Spores
   for (let i = 0; i < 10; i++) {
