@@ -39,22 +39,21 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
 
   ctx.save();
   ctx.translate(boss.x, boss.y);
-  // Rotate so local +Y is the back (cape) and +X is forward (facingAngle)
-  ctx.rotate(boss.facingAngle - Math.PI / 2);
+  // +Math.PI/2 aligns local -Y (front) with facingAngle and local +Y (cape) behind
+  ctx.rotate(boss.facingAngle + Math.PI / 2);
 
-  // 1. Bark Arms & Leaf Bracers (sides)
+  // 1. Bark Arms & Leaf Bracers (sides, reaching slightly forward)
   for (const side of [-1, 1]) {
     ctx.save();
     ctx.scale(side, 1);
 
-    // Forearm & hand
     ctx.beginPath();
-    ctx.moveTo(r * 0.72, -4);
-    ctx.quadraticCurveTo(r * 1.18, 8, r * 1.24, 30);
-    ctx.lineTo(r * 1.14, 38);
-    ctx.lineTo(r * 1.07, 32);
-    ctx.lineTo(r * 0.98, 36);
-    ctx.quadraticCurveTo(r * 0.95, 16, r * 0.65, 10);
+    ctx.moveTo(r * 0.72, 4);
+    ctx.quadraticCurveTo(r * 1.18, -8, r * 1.22, -28);
+    ctx.lineTo(r * 1.12, -36);
+    ctx.lineTo(r * 1.05, -30);
+    ctx.lineTo(r * 0.96, -34);
+    ctx.quadraticCurveTo(r * 0.94, -15, r * 0.65, -8);
     ctx.closePath();
     ctx.fillStyle = hit ? '#86efac' : '#7c4a2d';
     ctx.fill();
@@ -62,26 +61,24 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
     ctx.lineWidth = 1.8;
     ctx.stroke();
 
-    // Bracer leaves
-    drawLeaf(ctx, r * 0.92, 12, 14, 4.5, 0.65, '#4ade80');
-    drawLeaf(ctx, r * 1.05, 16, 13, 4.2, 1.05, '#22c55e');
-    drawLeaf(ctx, r * 1.12, 8, 12, 3.8, 0.25, '#84cc16');
+    drawLeaf(ctx, r * 0.92, -12, 14, 4.5, -0.65, '#4ade80');
+    drawLeaf(ctx, r * 1.05, -16, 13, 4.2, -1.05, '#22c55e');
+    drawLeaf(ctx, r * 1.12, -8, 12, 3.8, -0.25, '#84cc16');
 
-    // Layered Shoulder Pauldrons (autumn gold -> mossy green)
     const pauldronRows = [
-      { y: 12, color: '#22c55e' },
-      { y: 4, color: '#65a30d' },
-      { y: -4, color: '#ca8a04' }
+      { y: -10, color: '#22c55e' },
+      { y: -2, color: '#65a30d' },
+      { y: 6, color: '#ca8a04' }
     ];
     for (const row of pauldronRows) {
       for (let k = 0; k < 3; k++) {
-        drawLeaf(ctx, r * (0.68 + k * 0.14), row.y + k * 2, 16, 5.8, 0.85 + k * 0.2, hit ? '#bbf7d0' : row.color);
+        drawLeaf(ctx, r * (0.68 + k * 0.14), row.y - k * 2, 16, 5.8, 0.95 + k * 0.15, hit ? '#bbf7d0' : row.color);
       }
     }
     ctx.restore();
   }
 
-  // 2. Draped Emerald Cloak with Gold Trim (back)
+  // 2. Draped Emerald Cloak with Gold Trim (trailing behind on +Y)
   ctx.beginPath();
   ctx.moveTo(-r * 0.78, 4);
   ctx.quadraticCurveTo(-r * 1.02, r * 0.85, -r * 0.88 + sway, r * 1.48);
@@ -100,7 +97,6 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
   ctx.lineWidth = 2.6;
   ctx.stroke();
 
-  // Inner cape cowl fold with gold border
   ctx.beginPath();
   ctx.moveTo(-r * 0.74, 8);
   ctx.quadraticCurveTo(-r * 0.35, r * 0.62, 0, r * 0.48);
@@ -114,21 +110,18 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  // Gold leaf embroidery at cloak hem
   drawLeaf(ctx, 0 + sway * 0.5, r * 1.44, 13, 4.5, -Math.PI / 2, '#facc15', '#854d0e');
   drawLeaf(ctx, -6 + sway * 0.5, r * 1.44, 11, 3.8, -Math.PI * 0.72, '#fde047', '#854d0e');
   drawLeaf(ctx, 6 + sway * 0.5, r * 1.44, 11, 3.8, -Math.PI * 0.28, '#fde047', '#854d0e');
-
-  // 3. Branching Wooden Antlers with Moss & Sprouts
+  // 3. Sweeping Wooden Antlers (curving upward/outward from head)
   for (const side of [-1, 1]) {
     ctx.save();
     ctx.scale(side, 1);
 
-    // Main curved antler beam
     ctx.beginPath();
-    ctx.moveTo(r * 0.42, -r * 0.28);
-    ctx.bezierCurveTo(r * 1.05, -r * 0.55, r * 1.32, -r * 1.15, r * 0.88, -r * 1.65);
-    ctx.bezierCurveTo(r * 1.08, -r * 1.15, r * 0.86, -r * 0.68, r * 0.36, -r * 0.46);
+    ctx.moveTo(r * 0.44, -r * 0.12);
+    ctx.bezierCurveTo(r * 1.12, -r * 0.28, r * 1.38, -r * 0.88, r * 0.92, -r * 1.48);
+    ctx.bezierCurveTo(r * 1.12, -r * 0.92, r * 0.92, -r * 0.46, r * 0.38, -r * 0.32);
     ctx.closePath();
     ctx.fillStyle = '#78350f';
     ctx.fill();
@@ -136,11 +129,10 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // Inner antler tines
     const tines = [
-      { bx: r * 0.78, by: -r * 0.68, tx: r * 0.56, ty: -r * 1.12 },
-      { bx: r * 0.96, by: -r * 1.02, tx: r * 0.68, ty: -r * 1.42 },
-      { bx: r * 1.02, by: -r * 0.85, tx: r * 1.28, ty: -r * 1.08 }
+      { bx: r * 0.82, by: -r * 0.48, tx: r * 0.58, ty: -r * 0.96 },
+      { bx: r * 0.98, by: -r * 0.82, tx: r * 0.72, ty: -r * 1.26 },
+      { bx: r * 1.04, by: -r * 0.65, tx: r * 1.32, ty: -r * 0.92 }
     ];
     for (const t of tines) {
       ctx.beginPath();
@@ -155,21 +147,20 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
       ctx.stroke();
     }
 
-    // Moss clumps & sprouting leaves on antlers
     ctx.fillStyle = '#84cc16';
     ctx.beginPath();
-    ctx.arc(r * 0.84, -r * 0.66, 5.5, 0, Math.PI * 2);
-    ctx.arc(r * 1.02, -r * 1.12, 4.5, 0, Math.PI * 2);
+    ctx.arc(r * 0.88, -r * 0.48, 5.5, 0, Math.PI * 2);
+    ctx.arc(r * 1.04, -r * 0.92, 4.5, 0, Math.PI * 2);
     ctx.fill();
 
-    drawLeaf(ctx, r * 1.14, -r * 0.96, 13, 4, 0.2, '#4ade80');
-    drawLeaf(ctx, r * 0.64, -r * 1.24, 12, 3.8, -2.1, '#84cc16');
-    drawLeaf(ctx, r * 0.86, -r * 0.44, 11, 3.5, 1.3, '#22c55e');
+    drawLeaf(ctx, r * 1.16, -r * 0.78, 13, 4, 0.2, '#4ade80');
+    drawLeaf(ctx, r * 0.68, -r * 1.08, 12, 3.8, -2.1, '#84cc16');
+    drawLeaf(ctx, r * 0.88, -r * 0.28, 11, 3.5, 1.3, '#22c55e');
 
     ctx.restore();
   }
 
-  // 4. Lush Leaf-Canopy Head/Torso (No Eyes)
+  // 4. Lush Swept-Back Leaf Canopy Crown (smooth, non-spiky foliage)
   ctx.beginPath();
   ctx.arc(0, -2, r * 0.86, 0, Math.PI * 2);
   ctx.fillStyle = hit ? '#86efac' : '#166534';
@@ -178,32 +169,24 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
   ctx.lineWidth = 2.5;
   ctx.stroke();
 
-  // Small crown twigs sticking out of foliage
-  ctx.strokeStyle = '#78350f';
-  ctx.lineWidth = 2.4;
-  ctx.lineCap = 'round';
-  for (const [bx, by, tx, ty] of [[-12, -r * 0.65, -22, -r * 1.05], [14, -r * 0.62, 26, -r * 1.02]]) {
-    ctx.beginPath();
-    ctx.moveTo(bx, by);
-    ctx.lineTo(tx, ty);
-    ctx.stroke();
-    drawLeaf(ctx, tx, ty, 11, 3.6, tx < 0 ? -2.2 : -0.8, '#84cc16');
-  }
-
-  // Overlapping leaf rosette layers
+  // Overlapping leaves swept gently backward (+Y) like layered hair/foliage
   const leafPalette = ['#15803d', '#16a34a', '#22c55e', '#4ade80', '#65a30d', '#84cc16'];
-  const rings = [
-    { rad: r * 0.72, count: 16, len: 18, wid: 6.5 },
-    { rad: r * 0.48, count: 12, len: 16, wid: 6.0 },
-    { rad: r * 0.24, count: 8, len: 14, wid: 5.5 }
+  const rows = [
+    { y: -r * 0.58, count: 5, span: r * 0.48, len: 18, wid: 7.5 },
+    { y: -r * 0.34, count: 7, span: r * 0.66, len: 20, wid: 8.0 },
+    { y: -r * 0.08, count: 8, span: r * 0.72, len: 20, wid: 8.0 },
+    { y: r * 0.18, count: 7, span: r * 0.64, len: 19, wid: 7.5 },
+    { y: r * 0.42, count: 5, span: r * 0.44, len: 17, wid: 7.0 }
   ];
-  rings.forEach((ring, ri) => {
-    for (let i = 0; i < ring.count; i++) {
-      const a = (Math.PI * 2 * i) / ring.count + ri * 0.35;
-      const lx = Math.cos(a) * ring.rad;
-      const ly = Math.sin(a) * ring.rad - 2;
+  rows.forEach((row, ri) => {
+    for (let i = 0; i < row.count; i++) {
+      const t = row.count === 1 ? 0 : (i / (row.count - 1)) * 2 - 1;
+      const lx = t * row.span;
+      const ly = row.y + Math.abs(t) * 5;
+      // Sweep downward (+Math.PI/2) and gently outward along the contour
+      const leafAngle = Math.PI / 2 - t * 0.42;
       const fill = hit ? '#bbf7d0' : leafPalette[(i + ri * 2) % leafPalette.length];
-      drawLeaf(ctx, lx, ly, ring.len, ring.wid, a, fill);
+      drawLeaf(ctx, lx, ly, row.len, row.wid, leafAngle, fill);
     }
   });
 
@@ -219,7 +202,6 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
 
   ctx.restore();
 }
-
 function drawBrambleCageNet(ctx, boss, cg, now) {
   const rem = Math.max(0, (cg.durationMs - (now - cg.startTime)) / 1000);
   const r = cg.radius || 36;
