@@ -509,19 +509,25 @@ canvas {
 .conn-mode-btn:disabled { opacity: 0.55; cursor: not-allowed; }
 
 /* Boss Settings Tab & Druid Progression Tree */
+.menu-dialog { width: min(1080px, 96vw); }
 .boss-settings-card { justify-content: flex-start; gap: 14px; padding: 16px 18px; }
-.boss-settings-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 14px; align-items: stretch; }
+.boss-settings-layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 16px; align-items: stretch; }
 .boss-subhead { color: #f5b942; font-size: 12px; font-weight: 800; letter-spacing: 0.06em; margin-bottom: 8px; }
 .boss-skills-column { display: flex; flex-direction: column; }
-.druid-skill-list { display: flex; flex-direction: column; gap: 8px; }
+.druid-skill-list { display: flex; flex-direction: column; gap: 8px; max-height: 440px; overflow-y: auto; padding-right: 4px; }
 .druid-skill-item { padding: 10px; border: 1px solid #334155; background: #101624; display: flex; flex-direction: column; gap: 6px; }
 .druid-skill-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; color: #f8fafc; }
 .druid-skill-item p { color: #cbd5e1; font-size: 11px; line-height: 1.4; }
 .boss-tree-column { display: flex; flex-direction: column; }
-.boss-tree-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.boss-tree-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .boss-tree-header .boss-subhead { margin-bottom: 0; }
-.druid-tree-wrap { border: 1px solid #2b3548; background: #0b101b; padding: 6px; display: grid; place-items: center; }
-.druid-tree-svg { width: 100%; height: auto; max-height: 290px; display: block; }
+.druid-tree-controls { display: flex; align-items: center; gap: 6px; }
+.druid-tree-tool-btn { padding: 4px 9px; border: 1px solid #475569; border-radius: 0; background: #151d2e; color: #e2e8f0; font-size: 11px; font-weight: 800; }
+.druid-tree-tool-btn:hover { border-color: #f5b942; background: #1e2940; color: #fff; }
+.druid-tree-wrap { position: relative; border: 1px solid #2b3548; background: #0b101b; padding: 0; overflow: hidden; height: 400px; }
+.druid-tree-wrap.is-fullscreen { position: fixed; inset: 14px; z-index: 80; height: auto; border: 2px solid #f5b942; box-shadow: 0 24px 80px rgba(0, 0, 0, 0.92); }
+.druid-tree-overlay-bar { position: absolute; top: 10px; right: 10px; z-index: 5; display: flex; align-items: center; gap: 6px; background: rgba(11, 16, 27, 0.88); padding: 5px 8px; border: 1px solid #334155; }
+.druid-tree-svg { width: 100%; height: 100%; display: block; touch-action: none; }
 .druid-node-inspector { margin-top: 8px; padding: 9px 12px; border: 1px solid #334155; background: #101624; color: #e2e8f0; font-size: 12px; min-height: 44px; line-height: 1.4; }
 
 @media (max-width: 760px) {
@@ -533,6 +539,7 @@ canvas {
   .form-row label { width: 100%; font-size: 15px; }
   .color-picker { margin-left: 0; }
   .boss-settings-layout { grid-template-columns: 1fr; }
+  .druid-tree-wrap { height: 310px; }
   .mouse-middle-row { flex-direction: column; gap: 12px; }
   .connector-v, .connector-h, .mouse-graphic { display: none; }
   .mouse-slot { width: 100%; }
