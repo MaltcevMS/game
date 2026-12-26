@@ -73,7 +73,7 @@ body.feature-explorer-collapsed { grid-template-columns: 0 minmax(0, 1fr); }
 
 .menu-overlay {
   position: fixed;
-  z-index: 5;
+  z-index: 40;
   inset: 0;
   display: grid;
   place-items: center;
