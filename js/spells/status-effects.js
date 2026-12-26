@@ -18,24 +18,28 @@ export function dealSpellDamage(sourceId, element, x, y, now = performance.now()
     if (s.bomb && s.bomb.until > now && s.bomb.element === element) {
       s.bomb.stored += total * 0.3;
     }
-    Array.from({ length: total }).forEach((_, idx) => {
+
+    let totalDealt = 0;
+    for (let idx = 0; idx !== total; idx++) {
       const res = onHitFn();
       const blocked = res === true || res?.blocked === true;
-      const popups = typeof res?.dealt === 'number' ? Math.max(1, res.dealt) : 1;
       if (!blocked) {
-        for (let p = 0; p !== popups; p++) {
-          const hitId = `${sourceId}:${idx}:${p}:${++state.bossHitCount}`;
-          state.floatingDamage.set(hitId, {
-            id: hitId,
-            element,
-            x: entity.x + (idx + p - (total + popups - 2) / 2) * 14,
-            y: entity.y,
-            startTime: now,
-            duration: 900
-          });
-        }
+        totalDealt += typeof res?.dealt === 'number' ? res.dealt : 1;
       }
-    });
+    }
+
+    if (totalDealt > 0) {
+      const hitId = sourceId + ':' + (++state.bossHitCount);
+      state.floatingDamage.set(hitId, {
+        id: hitId,
+        element,
+        amount: totalDealt,
+        x: entity.x,
+        y: entity.y,
+        startTime: now,
+        duration: 900
+      });
+    }
   };
 
   for (const target of scene.targets || []) {
@@ -126,7 +130,7 @@ export function drawStatusOverlays(ctx, now) {
       ctx.fillStyle = ELEMENT_COLORS[s.bomb.element] || '#f8fafc';
       ctx.font = '700 12px system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(`${((s.bomb.until - now) / 1000).toFixed(1)}s`, ent.x, ent.y - r - 6);
+      ctx.fillText(((s.bomb.until - now) / 1000).toFixed(1) + 's', ent.x, ent.y - r - 6);
     }
     ctx.restore();
   }

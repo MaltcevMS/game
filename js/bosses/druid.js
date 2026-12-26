@@ -1,4 +1,4 @@
-import { ELEMENT_ORDER } from '../config.js';
+import { ELEMENT_ORDER, MOVE_SPEED } from '../config.js';
 import { computeDruidUpgrades } from './druid-tree.js';
 import {
   trackPlayerVelocities, selectTargetPlayer, spawnDamagingRoots,
@@ -8,6 +8,7 @@ import {
 import { updateDruidActiveEffects } from './druid-effects.js';
 
 const DRUID_MAX_HP = 500;
+const THORN_CAST_WINDUP_MS = 300;
 
 export function createDruidBoss(x, y) {
   const now = performance.now();
@@ -24,7 +25,7 @@ export function createDruidBoss(x, y) {
     maxHp: DRUID_MAX_HP,
     hitUntil: 0,
     immuneUntil: 0,
-    moveSpeed: 169,
+    moveSpeed: MOVE_SPEED,
     playerControllerId: null,
     upgrades: computeDruidUpgrades([]),
     lastRootTime: now - 1000,
@@ -36,6 +37,7 @@ export function createDruidBoss(x, y) {
     lastBulletHellTick: now,
     burstUntil: 0,
     burstTargetId: null,
+    pendingThornCast: null,
     roots: [],
     lines: [],
     seeds: [],
@@ -55,6 +57,7 @@ export function resetDruidBoss(boss, x, y, now = performance.now()) {
   boss.hp = boss.maxHp;
   boss.hitUntil = 0;
   boss.immuneUntil = 0;
+  boss.moveSpeed = MOVE_SPEED;
   boss.lastRootTime = now - 1000;
   boss.lastLineTime = now - 5000;
   boss.lastSeedTime = now - 6000;
@@ -64,6 +67,7 @@ export function resetDruidBoss(boss, x, y, now = performance.now()) {
   boss.lastBulletHellTick = now;
   boss.burstUntil = 0;
   boss.burstTargetId = null;
+  boss.pendingThornCast = null;
   boss.roots = [];
   boss.lines = [];
   boss.seeds = [];
@@ -100,16 +104,27 @@ export function onDruidProjectileHit(boss, proj, now, amount = 1) {
   boss.hitUntil = now + 140;
   return { blocked: false, dealt: amount };
 }
+function beginThornCastWindup(boss, target, players, singleTargetBurst, now) {
+  boss.lastRootTime = now;
+  boss.facingAngle = Math.atan2(target.y - boss.y, target.x - boss.x);
+  boss.pendingThornCast = {
+    startTime: now,
+    executeAt: now + THORN_CAST_WINDUP_MS,
+    targetSnapshot: { id: target.id, x: target.x, y: target.y, estVx: target.estVx || 0, estVy: target.estVy || 0 },
+    targetId: target.id || null,
+    singleTargetBurst: Boolean(singleTargetBurst)
+  };
+}
+
 export function triggerDruidPlayerSkill(boss, skillId, aimX, aimY, players, now = performance.now()) {
   if (!boss || boss.hp <= 0) return false;
-  if (boss.cage && boss.cage.hp > 0) return false;
+  if ((boss.cage && boss.cage.hp > 0) || boss.pendingThornCast) return false;
   const upg = boss.upgrades;
   const cursorTarget = { x: aimX, y: aimY, estVx: 0, estVy: 0 };
 
   if (skillId === 'thorn') {
     if (now - boss.lastRootTime < upg.rootCooldownMs) return false;
-    boss.lastRootTime = now;
-    spawnDamagingRoots(boss, cursorTarget, now, players, false);
+    beginThornCastWindup(boss, cursorTarget, players, false, now);
     return true;
   }
   if (skillId === 'roots') {
@@ -121,7 +136,7 @@ export function triggerDruidPlayerSkill(boss, skillId, aimX, aimY, players, now 
   if (skillId === 'seed') {
     if (!upg.hasSeedSpell || boss.hp >= boss.maxHp || now - boss.lastSeedTime < 12000) return false;
     boss.lastSeedTime = now;
-    boss.seeds.push({ id: `seed:${now}`, startTime: now, durationMs: 2000 });
+    boss.seeds.push({ id: 'seed:' + now, startTime: now, durationMs: 2000 });
     return true;
   }
   if (skillId === 'shockwave') {
@@ -175,9 +190,19 @@ export function updateDruidBoss(boss, players, arenaBounds, dt, now) {
 
   processDestructibleHits(boss, now);
 
+  // Execute pending Thorn cast after the 0.3s stationary windup completes
+  if (boss.pendingThornCast && now >= boss.pendingThornCast.executeAt) {
+    const cast = boss.pendingThornCast;
+    boss.pendingThornCast = null;
+    const liveTarget = (cast.targetId && players.get(cast.targetId)) || cast.targetSnapshot;
+    spawnDamagingRoots(boss, liveTarget, now, players, cast.singleTargetBurst);
+  }
+
+  const isCastingThorn = Boolean(boss.pendingThornCast);
+
   if (isChannelingCage) {
     boss.facingAngle = Math.atan2(boss.cage.y - boss.y, boss.cage.x - boss.x);
-  } else if (!isControlled) {
+  } else if (!isControlled && !isCastingThorn) {
     updateEvasionMovement(boss, players, arenaBounds, dt, now);
 
     const lineRemainingMs = Math.max(0, upg.lineCooldownMs - (now - boss.lastLineTime));
@@ -196,15 +221,14 @@ export function updateDruidBoss(boss, players, arenaBounds, dt, now) {
     }
 
     if (target && rootReady && !holdThornForCombo) {
-      boss.lastRootTime = now;
       const isBurst = now <= (boss.burstUntil || 0);
       const focusTarget = (isBurst && players.get(boss.burstTargetId)) || target;
-      spawnDamagingRoots(boss, focusTarget, now, players, isBurst);
+      beginThornCastWindup(boss, focusTarget, players, isBurst, now);
     }
 
     if (upg.hasSeedSpell && boss.hp < boss.maxHp && now - boss.lastSeedTime >= 12000) {
       boss.lastSeedTime = now;
-      boss.seeds.push({ id: `seed:${now}`, startTime: now, durationMs: 2000 });
+      boss.seeds.push({ id: 'seed:' + now, startTime: now, durationMs: 2000 });
     }
     if (upg.hasUltPrison && !boss.prison && target && now - boss.lastPrisonTime >= 24000) {
       boss.lastPrisonTime = now;
@@ -223,11 +247,11 @@ export function updateDruidBoss(boss, players, arenaBounds, dt, now) {
   if (!isChannelingCage && upg.hasUltBulletHell && boss.hp <= boss.maxHp * 0.3 && now - boss.lastBulletHellTick >= 1000) {
     boss.lastBulletHellTick = now;
     const baseAngle = Math.random() * Math.PI * 2;
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i !== 6; i++) {
       const a = baseAngle + (Math.PI * 2 * i) / 6;
       const el = ELEMENT_ORDER[Math.floor(Math.random() * ELEMENT_ORDER.length)];
       boss.bossProjectiles.push({
-        id: `dproj:${now}:${i}`,
+        id: 'dproj:' + now + ':' + i,
         element: el,
         x: boss.x + Math.cos(a) * (boss.radius + 8),
         y: boss.y + Math.sin(a) * (boss.radius + 8),

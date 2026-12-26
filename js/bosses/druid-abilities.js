@@ -48,7 +48,6 @@ export function resolveDruidWallCollisions(boss, now = performance.now()) {
     }
   }
 }
-
 export function destroyPlayerWallsByDruidSpells(boss, now = performance.now()) {
   if (!boss || state.walls.size === 0) return;
   const scene = getActiveScene();
@@ -94,6 +93,7 @@ export function trackPlayerVelocities(players, dt) {
     p._prevTrackY = p.y;
   }
 }
+
 function estimatePlayerVelocity(player) {
   if (player.id === state.myId) {
     const hx = Number(state.keys.has('KeyD') || state.keys.has('ArrowRight'))
@@ -114,7 +114,6 @@ export function selectTargetPlayer(boss, players, now) {
   }
   return findClosestPlayer(new Map(alive.map((p) => [p.id, p])), boss.x, boss.y);
 }
-
 export function spawnDamagingRoots(boss, target, now, players = null, singleTargetBurst = false) {
   const upg = boss.upgrades;
   const delaySec = upg.rootDelayMs / 1000;
@@ -126,11 +125,9 @@ export function spawnDamagingRoots(boss, target, now, players = null, singleTarg
     return { x: p.x + vel.vx * delaySec, y: p.y + vel.vy * delaySec };
   };
 
-  // 1. Primary target position
   const primaryPos = getPredictedPos(target);
   placed.push(primaryPos);
 
-  // 2. Unless bursting one target, spread extra Thorns across other living players first
   if (!singleTargetBurst && players) {
     const otherPlayers = Array.from(players.values()).filter(
       (p) => p.id !== target.id && !(p.deadUntil > now) && p.x > -1000
@@ -144,12 +141,11 @@ export function spawnDamagingRoots(boss, target, now, players = null, singleTarg
     }
   }
 
-  // 3. Surround the primary target evenly with all remaining Thorns (tighter ring during a burst)
   const remaining = upg.rootCount - placed.length;
   if (remaining > 0) {
     const baseAngle = Math.random() * Math.PI * 2;
     const surroundRadius = singleTargetBurst ? ROOT_RADIUS * 1.85 : ROOT_RADIUS * 2.15;
-    for (let i = 0; i < remaining; i++) {
+    for (let i = 0; i !== remaining; i++) {
       const a = baseAngle + (Math.PI * 2 * i) / remaining;
       placed.push({
         x: primaryPos.x + Math.cos(a) * surroundRadius,
@@ -158,7 +154,7 @@ export function spawnDamagingRoots(boss, target, now, players = null, singleTarg
     }
   }
 
-  for (let i = 0; i < placed.length; i++) {
+  for (let i = 0; i !== placed.length; i++) {
     boss.roots.push({
       id: 'root:' + now + ':' + i + ':' + Math.random().toString(36).slice(2, 6),
       x: placed[i].x,
@@ -182,12 +178,10 @@ export function spawnThornLine(boss, target, now, players = null, singleTargetBu
     return Math.atan2(p.y + vel.vy - boss.y, p.x + vel.vx - boss.x);
   };
 
-  // 1. Primary line at main target
   const baseAngle = getAimAngle(target);
   boss.facingAngle = baseAngle;
   angles.push(baseAngle);
 
-  // 2. Unless bursting one target, aim extra Roots lines at other living players
   if (!singleTargetBurst && players) {
     const otherPlayers = Array.from(players.values()).filter(
       (p) => p.id !== target.id && !(p.deadUntil > now) && p.x > -1000
@@ -201,7 +195,6 @@ export function spawnThornLine(boss, target, now, players = null, singleTargetBu
     }
   }
 
-  // 3. Flanking spread around primary target for remaining lines (tighter pincer during a burst)
   const spreadStep = singleTargetBurst ? 0.28 : 0.42;
   let flankIdx = 1;
   while (angles.length < count) {
@@ -211,7 +204,7 @@ export function spawnThornLine(boss, target, now, players = null, singleTargetBu
     flankIdx++;
   }
 
-  for (let i = 0; i < angles.length; i++) {
+  for (let i = 0; i !== angles.length; i++) {
     const angle = angles[i];
     boss.lines.push({
       id: 'line:' + now + ':' + i + ':' + Math.random().toString(36).slice(2, 6),
@@ -227,12 +220,11 @@ export function spawnThornLine(boss, target, now, players = null, singleTargetBu
     });
   }
 }
-
 export function triggerPrisonUltimate(boss, players, now) {
   const walls = [];
   const count = 12;
   const weakIndex = Math.floor(Math.random() * count);
-  for (let i = 0; i < count; i++) {
+  for (let i = 0; i !== count; i++) {
     const a = (Math.PI * 2 * i) / count;
     const isWeak = i === weakIndex;
     walls.push({
@@ -255,6 +247,7 @@ export function triggerPrisonUltimate(boss, players, now) {
   }
   boss.prison = { startTime: now, durationMs: 5000, radius: 175, walls };
 }
+
 export function triggerCageUltimate(boss, target, now) {
   if (!target) return;
   boss.cage = {
@@ -329,7 +322,6 @@ export function updateEvasionMovement(boss, players, bounds, dt, now) {
   const cornerUrgency = edgeMargin < 240 ? Math.pow((240 - Math.max(0, edgeMargin)) / 240, 1.5) * 4.2 : 0.25;
 
   if (boss.upgrades.evadeSpells) {
-    // 1. Exit AoEs immediately or steer around AoEs along path
     for (const aoe of state.aoes.values()) {
       if (now - aoe.startTime >= aoe.duration) continue;
       const dx = boss.x - aoe.x;
@@ -346,7 +338,6 @@ export function updateEvasionMovement(boss, players, bounds, dt, now) {
       }
     }
 
-    // 2. Avoid Fire Walls & steer around solid Ice/Earth Walls
     for (const wall of state.walls.values()) {
       if (now - wall.startTime >= wall.duration) continue;
       const dx = boss.x - wall.x;
@@ -365,7 +356,6 @@ export function updateEvasionMovement(boss, players, bounds, dt, now) {
       }
     }
 
-    // 3. Dodge incoming arc projectiles
     for (const arc of state.arcProjectiles.values()) {
       const dx = boss.x - arc.x;
       const dy = boss.y - arc.y;
@@ -381,7 +371,6 @@ export function updateEvasionMovement(boss, players, bounds, dt, now) {
       }
     }
 
-    // 4. Sidestep active player beams
     for (const seg of computeBeams(now).segments) {
       if (pointToSegmentDist(boss.x, boss.y, seg.startX, seg.startY, seg.endX, seg.endY) < boss.radius + 55) {
         const side = ((boss.x - seg.startX) * -seg.dy + (boss.y - seg.startY) * seg.dx) >= 0 ? 1 : -1;
@@ -401,13 +390,12 @@ export function updateEvasionMovement(boss, players, bounds, dt, now) {
     else if (dist > 440) { dodgeX += (dx / dist) * 0.75; dodgeY += (dy / dist) * 0.75; }
   }
 
-  // 5. Anti-corner return-to-center pull (overrides retreat when near edges/corners)
   dodgeX += centerDirX * cornerUrgency;
   dodgeY += centerDirY * cornerUrgency;
 
   const len = Math.hypot(dodgeX, dodgeY);
   if (len > 0.05 && !boss.prison && !boss.shockwave) {
-    const speed = boss.upgrades.evadeSpells ? boss.moveSpeed * 1.35 : boss.moveSpeed * 0.75;
+    const speed = boss.moveSpeed || MOVE_SPEED;
     const pad = boss.radius + 24;
     boss.x = Math.max(pad, Math.min(bounds.width - pad, boss.x + (dodgeX / len) * speed * dt));
     boss.y = Math.max(pad, Math.min(bounds.height - pad, boss.y + (dodgeY / len) * speed * dt));

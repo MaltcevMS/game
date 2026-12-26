@@ -97,8 +97,6 @@ function traceBeamRay(ox, oy, dx, dy, scene, ownerId, now, sourceElements = [], 
 
   if (allowArcSplit) {
     for (const arc of state.arcProjectiles.values()) {
-      const canRefract = sourceElements.length > 1 || sourceElements.some((el) => el !== arc.element);
-      if (!canRefract) continue;
       const dist = rayCircleDistance(ox, oy, dx, dy, arc.x, arc.y, PROJECTILE_RADIUS + BEAM_RADIUS + 4);
       if (dist !== null && dist < bestDist) {
         bestDist = dist;
@@ -173,9 +171,9 @@ function emitBeamRayWithReflections(ox, oy, dx, dy, ownerId, elements, straight,
 function spawnSixWayArcBeams(seg, arc, scene, now, segments, junctions, splitArcIds) {
   const baseAngle = Math.atan2(seg.dy, seg.dx);
   const startRadius = PROJECTILE_RADIUS + 4;
-  junctions.push({ x: arc.x, y: arc.y, elements: Array.from(new Set([...seg.elements, arc.element])) });
+  junctions.push({ x: arc.x, y: arc.y, elements: [...seg.elements, arc.element] });
 
-  for (let k = 0; k < 6; k++) {
+  for (let k = 0; k !== 6; k++) {
     const angle = baseAngle + ((k + 0.5) * Math.PI * 2) / 6;
     const ndx = Math.cos(angle);
     const ndy = Math.sin(angle);
@@ -183,10 +181,6 @@ function spawnSixWayArcBeams(seg, arc, scene, now, segments, junctions, splitArc
     const sy = arc.y + ndy * startRadius;
     emitBeamRayWithReflections(sx, sy, ndx, ndy, seg.ownerId, seg.elements, seg.straight, scene, now, segments, junctions, splitArcIds, false);
   }
-}
-
-function hasDifferentElement(elsA, elsB) {
-  return elsA.some((el) => !elsB.includes(el)) || elsB.some((el) => !elsA.includes(el));
 }
 
 export function computeBeams(now = performance.now()) {
@@ -201,7 +195,7 @@ export function computeBeams(now = performance.now()) {
     const element = player.id === state.myId ? state.selectedElement : player.beamElement;
     if (!Object.hasOwn(ELEMENT_COLORS, element)) continue;
 
-    const straight = player.id === state.myId ? Boolean(state.beamStraight) : Boolean(player.beamStraight);
+    const straight = Boolean(state.beamStraight);
     const triple = player.id === state.myId
       ? (state.keys.has('ShiftLeft') || state.keys.has('ShiftRight'))
       : Boolean(player.beamTriple);
@@ -219,16 +213,17 @@ export function computeBeams(now = performance.now()) {
 
   let mergedFound = true;
   let guard = 0;
-  while (mergedFound && guard < 12) {
+  while (mergedFound && guard !== 12) {
     mergedFound = false;
     guard++;
     let closest = null;
 
-    for (let i = 0; i < segments.length; i++) {
-      for (let j = i + 1; j < segments.length; j++) {
+    for (let i = 0; i !== segments.length; i++) {
+      for (let j = i + 1; j !== segments.length; j++) {
         const a = segments[i];
         const b = segments[j];
-        if (a.merged || b.merged || !hasDifferentElement(a.elements, b.elements)) continue;
+        if (a.merged || b.merged) continue;
+        if (Math.hypot(a.startX - b.startX, a.startY - b.startY) < 16) continue;
         const hit = intersectSegments(a.startX, a.startY, a.endX, a.endY, b.startX, b.startY, b.endX, b.endY);
         if (!hit) continue;
         const score = Math.min(hit.t, hit.u);
@@ -244,7 +239,7 @@ export function computeBeams(now = performance.now()) {
       a.endX = x; a.endY = y; a.hitBoss = false; a.hitTarget = null; a.hitPlayer = null; a.hitObstacle = false; a.merged = true;
       b.endX = x; b.endY = y; b.hitBoss = false; b.hitTarget = null; b.hitPlayer = null; b.hitObstacle = false; b.merged = true;
 
-      const combinedElements = Array.from(new Set([...a.elements, ...b.elements]));
+      const combinedElements = [...a.elements, ...b.elements];
       junctions.push({ x, y, elements: combinedElements });
 
       const sumX = a.dx + b.dx;
@@ -274,6 +269,10 @@ export function updateBeams(now) {
   const scene = getActiveScene();
 
   for (const seg of hittingSegments) {
+    const isSynergy = seg.elements.length > 1;
+    const perRayMult = isSynergy ? 2 : 1;
+    let totalDealt = 0;
+
     seg.elements.forEach((element, idx) => {
       const offset = (idx - (seg.elements.length - 1) / 2) * 14;
       const hitX = seg.endX - seg.dy * offset;
@@ -285,29 +284,33 @@ export function updateBeams(now) {
         return;
       }
       if (seg.hitPlayer) {
-        damagePvpPlayer(seg.hitPlayer, seg.ownerId, element, hitX, hitY, now, 1);
+        damagePvpPlayer(seg.hitPlayer, seg.ownerId, element, hitX, hitY, now, perRayMult);
         return;
       }
 
-      const res = seg.hitBoss
-        ? scene.onProjectileHitBoss?.({ element, x: hitX, y: hitY }, now)
-        : scene.onProjectileHitTarget?.(seg.hitTarget, { element, x: hitX, y: hitY }, now);
-      const blocked = res === true || res?.blocked === true;
-      const popups = typeof res?.dealt === 'number' ? res.dealt : 1;
-      if (!blocked) {
-        for (let p = 0; p < popups; p++) {
-          const hitId = `beam:${++state.bossHitCount}:${idx}:${p}`;
-          state.floatingDamage.set(hitId, {
-            id: hitId,
-            element,
-            x: hitX + p * 12,
-            y: hitY,
-            startTime: now,
-            duration: 900
-          });
+      for (let m = 0; m !== perRayMult; m++) {
+        const res = seg.hitBoss
+          ? scene.onProjectileHitBoss?.({ element, x: hitX, y: hitY }, now)
+          : scene.onProjectileHitTarget?.(seg.hitTarget, { element, x: hitX, y: hitY }, now);
+        const blocked = res === true || res?.blocked === true;
+        if (!blocked) {
+          totalDealt += typeof res?.dealt === 'number' ? res.dealt : 1;
         }
       }
     });
+
+    if (totalDealt > 0) {
+      const hitId = 'beam:' + (++state.bossHitCount);
+      state.floatingDamage.set(hitId, {
+        id: hitId,
+        element: seg.elements[0],
+        amount: totalDealt,
+        x: seg.endX,
+        y: seg.endY,
+        startTime: now,
+        duration: 900
+      });
+    }
   }
 }
 
@@ -347,11 +350,11 @@ export function drawBeams(ctx, now) {
 
       ctx.strokeStyle = color;
       ctx.globalAlpha = 0.28;
-      ctx.lineWidth = isMerged ? 11 : 9;
+      ctx.lineWidth = isMerged ? 13 : 9;
       ctx.stroke();
 
       ctx.globalAlpha = 0.95;
-      ctx.lineWidth = isMerged ? 4.5 : 3.5;
+      ctx.lineWidth = isMerged ? 5 : 3.5;
       ctx.stroke();
     });
 
@@ -368,7 +371,7 @@ export function drawBeams(ctx, now) {
     const sparkCount = 8;
     const pulse = 10 + Math.sin(now / 35) * 3;
     ctx.globalAlpha = 0.9;
-    for (let i = 0; i < sparkCount; i++) {
+    for (let i = 0; i !== sparkCount; i++) {
       const angle = (Math.PI * 2 * i) / sparkCount + now / 180;
       const color = ELEMENT_COLORS[junction.elements[i % junction.elements.length]];
       ctx.strokeStyle = color;

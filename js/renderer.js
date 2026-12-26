@@ -55,6 +55,7 @@ function drawPlayer(ctx, player, now) {
   ctx.save();
   if (dead) ctx.globalAlpha = 0.28;
   ctx.translate(player.x, player.y);
+
   ctx.rotate(player.angle);
   ctx.fillStyle = petrified ? '#6c757d' : hit ? '#ff4d6d' : baseColor;
   ctx.fillRect(-PLAYER_SIZE / 2, -PLAYER_SIZE / 2, PLAYER_SIZE, PLAYER_SIZE);
@@ -64,7 +65,7 @@ function drawPlayer(ctx, player, now) {
     ctx.fillStyle = '#facc15';
     ctx.font = '700 13px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(`RESPAWN ${((player.deadUntil - now) / 1000).toFixed(1)}s`, player.x, player.y - PLAYER_SIZE / 2 - 10);
+    ctx.fillText('RESPAWN ' + ((player.deadUntil - now) / 1000).toFixed(1) + 's', player.x, player.y - PLAYER_SIZE / 2 - 10);
     return;
   }
 
@@ -85,7 +86,7 @@ function drawPlayer(ctx, player, now) {
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = '#f8fafc';
     ctx.textAlign = 'center';
-    ctx.fillText(`${Math.max(0, (player.petrifiedUntil - now) / 1000).toFixed(1)}s`, player.x, player.y - PLAYER_SIZE / 2 - 8);
+    ctx.fillText(Math.max(0, (player.petrifiedUntil - now) / 1000).toFixed(1) + 's', player.x, player.y - PLAYER_SIZE / 2 - 8);
   } else if (hit) {
     ctx.fillStyle = '#ffd166';
     ctx.textAlign = 'center';
@@ -95,20 +96,22 @@ function drawPlayer(ctx, player, now) {
 
   if (isMouseOverPlayer(player)) drawHoverNameplate(ctx, player);
 }
+
 function drawFloatingDamage(ctx, now) {
   for (const hit of state.floatingDamage.values()) {
     const progress = Math.max(0, Math.min(1, (now - hit.startTime) / hit.duration));
+    const label = String(hit.amount || 1);
     ctx.save();
     ctx.globalAlpha = 1 - progress;
-    ctx.fillStyle = ELEMENT_COLORS[hit.element];
+    ctx.fillStyle = ELEMENT_COLORS[hit.element] || '#f8fafc';
     ctx.strokeStyle = '#0f1117';
     ctx.lineWidth = 3;
-    ctx.font = '700 20px system-ui, sans-serif';
+    ctx.font = (hit.amount >= 4 ? '800 24px' : '700 20px') + ' system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const y = hit.y - 20 - progress * 28;
-    ctx.strokeText('1', hit.x, y);
-    ctx.fillText('1', hit.x, y);
+    ctx.strokeText(label, hit.x, y);
+    ctx.fillText(label, hit.x, y);
     ctx.restore();
   }
 }
@@ -130,6 +133,7 @@ function drawElementFlash(ctx, canvas, now) {
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.fillStyle = color;
+
   ctx.beginPath();
   ctx.arc(cx, cy, 48, 0, Math.PI * 2);
   ctx.fill();
@@ -157,8 +161,11 @@ export function renderFrame(ctx, canvas, now) {
   drawZonesAndTerrain(ctx, now);
   drawAoes(ctx, now);
 
+  const localIsDruidBoss = Boolean(state.playAsBoss && state.activeSceneId === 'druid');
+
   for (const player of state.players.values()) {
     if (player.deadUntil > now) continue;
+    if (player.id === state.myId && localIsDruidBoss) continue;
     if (player.id === state.myId && state.isAimingArc) {
       const isBurst = state.keys.has('ShiftLeft') || state.keys.has('ShiftRight');
       drawArcTrajectory(ctx, player.x, player.y, state.mouse.x, state.mouse.y, state.arcCurve, isBurst);
@@ -172,7 +179,10 @@ export function renderFrame(ctx, canvas, now) {
 
   drawBeams(ctx, now);
 
-  for (const player of state.players.values()) drawPlayer(ctx, player, now);
+  for (const player of state.players.values()) {
+    if (player.id === state.myId && localIsDruidBoss) continue;
+    drawPlayer(ctx, player, now);
+  }
   drawElementalCharge(ctx, now);
   drawSelfBuffs(ctx, now);
   drawShields(ctx, now);

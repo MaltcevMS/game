@@ -49,6 +49,33 @@ export function updatePlayer(deltaSeconds, now) {
     if (p.id !== state.myId) stepEntityKnockback(p, deltaSeconds, true);
   }
 
+  if (state.playAsBoss && state.activeSceneId === 'druid') {
+    const scene = getActiveScene();
+    const boss = scene.boss;
+    const local = state.players.get(state.myId);
+    if (boss && boss.hp > 0) {
+      const locked = Boolean((boss.cage && boss.cage.hp > 0) || boss.pendingThornCast);
+      if (!locked && !state.menuOpen) {
+        const horizontal = Number(state.keys.has('KeyD') || state.keys.has('ArrowRight'))
+          - Number(state.keys.has('KeyA') || state.keys.has('ArrowLeft'));
+        const vertical = Number(state.keys.has('KeyS') || state.keys.has('ArrowDown'))
+          - Number(state.keys.has('KeyW') || state.keys.has('ArrowUp'));
+        const length = Math.hypot(horizontal, vertical);
+        if (length > 0) {
+          boss.x += (horizontal / length) * (boss.moveSpeed || MOVE_SPEED) * deltaSeconds;
+          boss.y += (vertical / length) * (boss.moveSpeed || MOVE_SPEED) * deltaSeconds;
+          boss.x = Math.max(boss.radius, Math.min(scene.width - boss.radius, boss.x));
+          boss.y = Math.max(boss.radius, Math.min(scene.height - boss.radius, boss.y));
+        }
+        boss.facingAngle = Math.atan2(state.mouse.y - boss.y, state.mouse.x - boss.x);
+      }
+      if (local) { local.x = -9999; local.y = -9999; }
+      state.camera.x = boss.x;
+      state.camera.y = boss.y;
+    }
+    return;
+  }
+
   const player = state.players.get(state.myId);
   if (!player) return;
   const scene = getActiveScene();

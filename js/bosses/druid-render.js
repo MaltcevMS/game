@@ -30,7 +30,6 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
   const hit = boss.hitUntil > now;
   const sway = Math.sin(now / 260) * 3.5;
 
-  // Cooldown ring
   ctx.beginPath();
   ctx.arc(boss.x, boss.y, r + 14, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * cooldownRatio);
   ctx.strokeStyle = cooldownRatio >= 1 ? '#d9ed92' : 'rgba(148, 163, 184, 0.45)';
@@ -39,10 +38,8 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
 
   ctx.save();
   ctx.translate(boss.x, boss.y);
-  // +Math.PI/2 aligns local -Y (front) with facingAngle and local +Y (cape) behind
   ctx.rotate(boss.facingAngle + Math.PI / 2);
 
-  // 1. Bark Arms & Leaf Bracers (sides, reaching slightly forward)
   for (const side of [-1, 1]) {
     ctx.save();
     ctx.scale(side, 1);
@@ -71,14 +68,12 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
       { y: 6, color: '#ca8a04' }
     ];
     for (const row of pauldronRows) {
-      for (let k = 0; k < 3; k++) {
+      for (let k = 0; k !== 3; k++) {
         drawLeaf(ctx, r * (0.68 + k * 0.14), row.y - k * 2, 16, 5.8, 0.95 + k * 0.15, hit ? '#bbf7d0' : row.color);
       }
     }
     ctx.restore();
   }
-
-  // 2. Draped Emerald Cloak with Gold Trim (trailing behind on +Y)
   ctx.beginPath();
   ctx.moveTo(-r * 0.78, 4);
   ctx.quadraticCurveTo(-r * 1.02, r * 0.85, -r * 0.88 + sway, r * 1.48);
@@ -113,7 +108,7 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
   drawLeaf(ctx, 0 + sway * 0.5, r * 1.44, 13, 4.5, -Math.PI / 2, '#facc15', '#854d0e');
   drawLeaf(ctx, -6 + sway * 0.5, r * 1.44, 11, 3.8, -Math.PI * 0.72, '#fde047', '#854d0e');
   drawLeaf(ctx, 6 + sway * 0.5, r * 1.44, 11, 3.8, -Math.PI * 0.28, '#fde047', '#854d0e');
-  // 3. Sweeping Wooden Antlers (curving upward/outward from head)
+
   for (const side of [-1, 1]) {
     ctx.save();
     ctx.scale(side, 1);
@@ -159,8 +154,6 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
 
     ctx.restore();
   }
-
-  // 4. Lush Swept-Back Leaf Canopy Crown
   ctx.beginPath();
   ctx.arc(0, -2, r * 0.86, 0, Math.PI * 2);
   ctx.fillStyle = hit ? '#86efac' : '#166534';
@@ -169,7 +162,6 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
   ctx.lineWidth = 2.5;
   ctx.stroke();
 
-  // Overlapping leaves swept gently backward (+Y) behind the brow
   const leafPalette = ['#15803d', '#16a34a', '#22c55e', '#4ade80', '#65a30d', '#84cc16'];
   const rows = [
     { y: -r * 0.28, count: 6, span: r * 0.56, len: 18, wid: 7.5 },
@@ -179,7 +171,7 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
     { y: r * 0.52, count: 5, span: r * 0.42, len: 17, wid: 7.0 }
   ];
   rows.forEach((row, ri) => {
-    for (let i = 0; i < row.count; i++) {
+    for (let i = 0; i !== row.count; i++) {
       const t = row.count === 1 ? 0 : (i / (row.count - 1)) * 2 - 1;
       const lx = t * row.span;
       const ly = row.y + Math.abs(t) * 5;
@@ -189,13 +181,11 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
     }
   });
 
-  // Expressive Eyes (White Sclera + Orange Iris + Brown Center + Eyebrows Above on +Y)
   for (const side of [-1, 1]) {
     ctx.save();
     ctx.translate(side * 12, -r * 0.58);
     ctx.scale(side, 1);
 
-    // Tapered dark-green eyebrow on the forehead (+Y) side of the eye
     ctx.beginPath();
     ctx.moveTo(-7.5, 4.2);
     ctx.quadraticCurveTo(0, 8.8, 9.0, 6.2);
@@ -204,22 +194,16 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
     ctx.fillStyle = '#052e16';
     ctx.fill();
 
-    // Almond eye opening
     ctx.beginPath();
     ctx.moveTo(-7.5, -0.4);
     ctx.quadraticCurveTo(0, 5.6, 7.5, 0.2);
     ctx.quadraticCurveTo(0, -5.2, -7.5, -0.4);
     ctx.closePath();
-
-    // 1. White sclera fill
     ctx.fillStyle = '#ffffff';
     ctx.fill();
 
-    // Clip iris & pupil inside eye opening
     ctx.save();
     ctx.clip();
-
-    // 2. Orange-gold iris circle
     ctx.beginPath();
     ctx.arc(0, 0.5, 4.2, 0, Math.PI * 2);
     ctx.fillStyle = '#f59e0b';
@@ -228,20 +212,17 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
     ctx.lineWidth = 0.8;
     ctx.stroke();
 
-    // 3. Brown center pupil
     ctx.beginPath();
     ctx.arc(0, 0.6, 2.1, 0, Math.PI * 2);
     ctx.fillStyle = '#451a03';
     ctx.fill();
 
-    // Crisp white catchlight dot
     ctx.beginPath();
     ctx.arc(-1.2, 1.8, 1.05, 0, Math.PI * 2);
     ctx.fillStyle = '#ffffff';
     ctx.fill();
     ctx.restore();
 
-    // 4. Crisp black eye border
     ctx.beginPath();
     ctx.moveTo(-7.5, -0.4);
     ctx.quadraticCurveTo(0, 5.6, 7.5, 0.2);
@@ -250,12 +231,10 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
     ctx.strokeStyle = '#090d16';
     ctx.lineWidth = 1.6;
     ctx.stroke();
-
     ctx.restore();
   }
 
-  // 5. Floating Golden Forest Spores
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i !== 10; i++) {
     const a = (Math.PI * 2 * i) / 10 + now / 1800;
     const dist = r * (0.98 + (i % 3) * 0.24) + Math.sin(now / 320 + i) * 4;
     ctx.beginPath();
@@ -324,7 +303,7 @@ function drawBrambleCageNet(ctx, boss, cg, now) {
   ctx.stroke();
 
   const spikes = 10;
-  for (let s = 0; s < spikes; s++) {
+  for (let s = 0; s !== spikes; s++) {
     const a = (Math.PI * 2 * s) / spikes + now / 1200;
     ctx.beginPath();
     ctx.moveTo(cg.x + Math.cos(a - 0.14) * r, cg.y + Math.sin(a - 0.14) * r);
@@ -347,17 +326,16 @@ function drawBrambleCageNet(ctx, boss, cg, now) {
   ctx.fillStyle = '#fef08a';
   ctx.font = '800 11px system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(`BREAK NET (${cg.hp}/${cg.maxHp}) • ${rem.toFixed(1)}s`, cg.x, cg.y - r - 23);
+  ctx.fillText('BREAK NET (' + cg.hp + '/' + cg.maxHp + ') • ' + rem.toFixed(1) + 's', cg.x, cg.y - r - 23);
   ctx.restore();
 }
-
 export function drawDruidBoss(ctx, boss, now) {
   if (boss.shockwave) {
     const t = Math.min(1, (now - boss.shockwave.startTime) / boss.shockwave.chargeMs);
     ctx.save();
     ctx.beginPath();
     ctx.arc(boss.x, boss.y, boss.shockwave.radius, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(34, 197, 94, ${0.1 + t * 0.2})`;
+    ctx.fillStyle = 'rgba(34, 197, 94, ' + (0.1 + t * 0.2) + ')';
     ctx.fill();
     ctx.strokeStyle = '#4ade80';
     ctx.lineWidth = 3;
@@ -378,7 +356,7 @@ export function drawDruidBoss(ctx, boss, now) {
     ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
     if (!isActive) {
       const p = Math.min(1, elapsed / r.delayMs);
-      ctx.fillStyle = `rgba(34, 197, 94, ${0.12 + p * 0.22})`;
+      ctx.fillStyle = 'rgba(34, 197, 94, ' + (0.12 + p * 0.22) + ')';
       ctx.fill();
       ctx.setLineDash([6, 4]);
       ctx.strokeStyle = '#86efac';
@@ -386,7 +364,7 @@ export function drawDruidBoss(ctx, boss, now) {
       ctx.stroke();
     } else {
       const pulse = 0.75 + Math.sin(now / 50) * 0.25;
-      ctx.fillStyle = `rgba(22, 163, 74, ${0.38 * pulse})`;
+      ctx.fillStyle = 'rgba(22, 163, 74, ' + (0.38 * pulse) + ')';
       ctx.fill();
       ctx.strokeStyle = '#4ade80';
       ctx.lineWidth = 3.5;
@@ -402,7 +380,7 @@ export function drawDruidBoss(ctx, boss, now) {
     ctx.beginPath();
     ctx.moveTo(ln.x1, ln.y1);
     ctx.lineTo(ln.x2, ln.y2);
-    ctx.strokeStyle = ln.fired ? '#ef4444' : `rgba(250, 204, 21, ${0.25 + ratio * 0.6})`;
+    ctx.strokeStyle = ln.fired ? '#ef4444' : 'rgba(250, 204, 21, ' + (0.25 + ratio * 0.6) + ')';
     ctx.lineWidth = ln.fired ? LINE_HALF_WIDTH * 2 : LINE_HALF_WIDTH * 2 * (0.35 + 0.65 * ratio);
     ctx.stroke();
     ctx.restore();
@@ -433,12 +411,30 @@ export function drawDruidBoss(ctx, boss, now) {
       ctx.font = '700 11px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`${w.hp}`, w.x, w.y);
+      ctx.fillText(String(w.hp), w.x, w.y);
     }
     ctx.fillStyle = '#fca5a5';
     ctx.font = '800 15px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(`PRISON BLAST IN ${rem.toFixed(1)}s`, boss.x, boss.y - boss.radius - 46);
+    ctx.fillText('PRISON BLAST IN ' + rem.toFixed(1) + 's', boss.x, boss.y - boss.radius - 46);
+    ctx.restore();
+  }
+
+  if (boss.pendingThornCast) {
+    const t = Math.min(1, (now - boss.pendingThornCast.startTime) / 300);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(boss.x, boss.y, boss.radius + 10 + t * 16, 0, Math.PI * 2);
+    ctx.strokeStyle = '#4ade80';
+    ctx.lineWidth = 4;
+    ctx.setLineDash([8, 5]);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(boss.x, boss.y, boss.radius + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * t);
+    ctx.strokeStyle = '#fef08a';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([]);
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -460,7 +456,7 @@ export function drawDruidBoss(ctx, boss, now) {
   ctx.lineWidth = 1.5;
   ctx.strokeRect(barX, barY, hpBarW, hpBarH);
 
-  const hpText = `${Math.ceil(boss.hp)} / ${boss.maxHp} HP`;
+  const hpText = Math.ceil(boss.hp) + ' / ' + boss.maxHp + ' HP';
   ctx.font = '800 10px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -471,7 +467,11 @@ export function drawDruidBoss(ctx, boss, now) {
   ctx.fillText(hpText, boss.x, barY + hpBarH / 2 + 0.5);
 
   ctx.textBaseline = 'alphabetic';
-  if (boss.cage && boss.cage.hp > 0) {
+  if (boss.pendingThornCast) {
+    ctx.fillStyle = '#4ade80';
+    ctx.font = '800 12px system-ui, sans-serif';
+    ctx.fillText('CASTING THORN', boss.x, boss.y + boss.radius + 26);
+  } else if (boss.cage && boss.cage.hp > 0) {
     ctx.fillStyle = '#a3e635';
     ctx.font = '800 12px system-ui, sans-serif';
     ctx.fillText('CHANNELING CAGE', boss.x, boss.y + boss.radius + 26);
