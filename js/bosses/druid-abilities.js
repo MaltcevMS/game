@@ -115,32 +115,46 @@ export function selectTargetPlayer(boss, players, now) {
   return findClosestPlayer(new Map(alive.map((p) => [p.id, p])), boss.x, boss.y);
 }
 
-export function spawnDamagingRoots(boss, target, now) {
+export function spawnDamagingRoots(boss, target, now, players = null) {
   const upg = boss.upgrades;
   const delaySec = upg.rootDelayMs / 1000;
-  const vel = upg.predictRoots ? estimatePlayerVelocity(target) : { vx: 0, vy: 0 };
-  const baseX = target.x + vel.vx * delaySec;
-  const baseY = target.y + vel.vy * delaySec;
-  const minSpacing = ROOT_RADIUS * 2 + 4;
-  const placed = [{ x: baseX, y: baseY }];
+  const minSpacing = ROOT_RADIUS * 2 + 6;
+  const placed = [];
 
-  for (let i = 1; i < upg.rootCount; i++) {
-    let chosen = null;
-    for (let attempt = 0; attempt < 30; attempt++) {
-      const a = Math.random() * Math.PI * 2;
-      const dist = minSpacing + Math.random() * 44;
-      const cx = baseX + Math.cos(a) * dist;
-      const cy = baseY + Math.sin(a) * dist;
-      if (placed.every((p) => Math.hypot(cx - p.x, cy - p.y) >= minSpacing)) {
-        chosen = { x: cx, y: cy };
-        break;
-      }
+  const getPredictedPos = (p) => {
+    const vel = upg.predictRoots && p.id ? estimatePlayerVelocity(p) : { vx: 0, vy: 0 };
+    return { x: p.x + vel.vx * delaySec, y: p.y + vel.vy * delaySec };
+  };
+
+  // 1. Primary target position
+  const primaryPos = getPredictedPos(target);
+  placed.push(primaryPos);
+
+  // 2. Spread extra Thorns across other living players first so all players get pressured
+  const otherPlayers = players
+    ? Array.from(players.values()).filter((p) => p.id !== target.id && !(p.deadUntil > now) && p.x > -1000)
+    : [];
+
+  for (const other of otherPlayers) {
+    if (placed.length >= upg.rootCount) break;
+    const pos = getPredictedPos(other);
+    if (placed.every((pt) => Math.hypot(pos.x - pt.x, pos.y - pt.y) >= minSpacing * 0.85)) {
+      placed.push(pos);
     }
-    if (!chosen) {
-      const fallbackAngle = ((Math.PI * 2) / Math.max(1, upg.rootCount - 1)) * (i - 1);
-      chosen = { x: baseX + Math.cos(fallbackAngle) * minSpacing, y: baseY + Math.sin(fallbackAngle) * minSpacing };
+  }
+
+  // 3. Surround the primary target evenly with any remaining Thorns
+  const remaining = upg.rootCount - placed.length;
+  if (remaining > 0) {
+    const baseAngle = Math.random() * Math.PI * 2;
+    const surroundRadius = ROOT_RADIUS * 2.15;
+    for (let i = 0; i < remaining; i++) {
+      const a = baseAngle + (Math.PI * 2 * i) / remaining;
+      placed.push({
+        x: primaryPos.x + Math.cos(a) * surroundRadius,
+        y: primaryPos.y + Math.sin(a) * surroundRadius
+      });
     }
-    placed.push(chosen);
   }
 
   for (let i = 0; i < placed.length; i++) {
@@ -157,17 +171,45 @@ export function spawnDamagingRoots(boss, target, now) {
   }
 }
 
-export function spawnThornLine(boss, target, now) {
+export function spawnThornLine(boss, target, now, players = null) {
   const upg = boss.upgrades;
-  const vel = upg.predictLine ? estimatePlayerVelocity(target) : { vx: 0, vy: 0 };
-  const baseAngle = Math.atan2(target.y + vel.vy - boss.y, target.x + vel.vx - boss.x);
-  boss.facingAngle = baseAngle;
-
   const count = upg.lineCount || 1;
-  const spread = 0.28;
-  for (let i = 0; i < count; i++) {
-    const offset = (i - (count - 1) / 2) * spread;
-    const angle = baseAngle + offset;
+  const angles = [];
+
+  const getAimAngle = (p) => {
+    const vel = upg.predictLine && p.id ? estimatePlayerVelocity(p) : { vx: 0, vy: 0 };
+    return Math.atan2(p.y + vel.vy - boss.y, p.x + vel.vx - boss.x);
+  };
+
+  // 1. Primary line at main target
+  const baseAngle = getAimAngle(target);
+  boss.facingAngle = baseAngle;
+  angles.push(baseAngle);
+
+  // 2. Aim extra Roots lines at other living players if multiple players exist
+  const otherPlayers = players
+    ? Array.from(players.values()).filter((p) => p.id !== target.id && !(p.deadUntil > now) && p.x > -1000)
+    : [];
+
+  for (const other of otherPlayers) {
+    if (angles.length >= count) break;
+    const a = getAimAngle(other);
+    if (angles.every((existing) => Math.abs(Math.atan2(Math.sin(a - existing), Math.cos(a - existing))) >= 0.16)) {
+      angles.push(a);
+    }
+  }
+
+  // 3. Flanking spread around primary target for any remaining lines (trapping escape paths)
+  let flankIdx = 1;
+  while (angles.length < count) {
+    const side = flankIdx % 2 === 1 ? 1 : -1;
+    const tier = Math.ceil(flankIdx / 2);
+    angles.push(baseAngle + side * tier * 0.42);
+    flankIdx++;
+  }
+
+  for (let i = 0; i < angles.length; i++) {
+    const angle = angles[i];
     boss.lines.push({
       id: 'line:' + now + ':' + i + ':' + Math.random().toString(36).slice(2, 6),
       x1: boss.x + Math.cos(angle) * (boss.radius + 6),
