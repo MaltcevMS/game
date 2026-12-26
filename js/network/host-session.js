@@ -6,7 +6,7 @@ import { createPlayer } from '../physics.js';
 import { ARC_CURVE_DEFAULT, normalizeArcCurve } from '../spells/elemental-projectile.js';
 import { computeSpellCost, spendPower } from '../elemental-power.js';
 import { druidBoss } from '../scenes/druid-scene.js';
-import { applyDruidTreeSelection } from '../bosses/druid.js';
+import { applyDruidTreeSelection, triggerDruidPlayerSkill } from '../bosses/druid.js';
 import { castSpellOnHost } from './spell-dispatch.js';
 import { getWorldState } from './world-sync.js';
 import { send } from './peer-manager.js';
@@ -44,6 +44,17 @@ function acceptPlayerState(playerId, message) {
   const now = performance.now();
   const dt = player.lastNetStateAt ? Math.min(0.2, Math.max(0, (now - player.lastNetStateAt) / 1000)) : 0;
   player.lastNetStateAt = now;
+
+  if (druidBoss.playerControllerId === playerId && state.activeSceneId === 'druid') {
+    const pad = druidBoss.radius + 24;
+    const scene = getActiveScene();
+    druidBoss.x = Math.max(pad, Math.min(scene.width - pad, message.x));
+    druidBoss.y = Math.max(pad, Math.min(scene.height - pad, message.y));
+    druidBoss.facingAngle = message.angle;
+    player.x = -9999;
+    player.y = -9999;
+    return;
+  }
 
   if (player.petrifiedUntil > now || player.deadUntil > now) {
     player.isBeaming = false;
@@ -96,6 +107,22 @@ function handleHostMessage(connection, message) {
     broadcastWorldState();
     return;
   }
+  if (message.type === 'druid-play' && state.players.has(connection.peer)) {
+    if (message.active) {
+      if (state.activeSceneId !== 'druid') changeScene('druid');
+      druidBoss.playerControllerId = connection.peer;
+    } else if (druidBoss.playerControllerId === connection.peer) {
+      druidBoss.playerControllerId = null;
+    }
+    broadcastWorldState();
+    return;
+  }
+  if (message.type === 'druid-skill' && druidBoss.playerControllerId === connection.peer) {
+    if (triggerDruidPlayerSkill(druidBoss, message.skillId, message.x, message.y, state.players)) {
+      broadcastWorldState();
+    }
+    return;
+  }
   if (message.type === 'state' && state.players.has(connection.peer)) {
     acceptPlayerState(connection.peer, message);
     return;
@@ -117,6 +144,7 @@ export function setupHostConnection(connection) {
   });
   connection.on('data', (msg) => handleHostMessage(connection, msg));
   connection.on('close', () => {
+    if (druidBoss.playerControllerId === connection.peer) druidBoss.playerControllerId = null;
     clientConns.delete(connection.peer);
     state.players.delete(connection.peer);
     setStatus(`Hosting (${state.players.size} players)`);

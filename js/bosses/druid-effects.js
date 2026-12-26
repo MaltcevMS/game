@@ -18,6 +18,8 @@ function damagePlayer(player, amount, now, stunMs = 0) {
 }
 
 export function updateDruidActiveEffects(boss, players, bounds, dt, now) {
+  const isBossController = (p) => p && p.id === boss.controllerId;
+
   // Damaging Roots (1 dmg each 0.5s for 1.5s)
   for (let i = boss.roots.length - 1; i >= 0; i--) {
     const r = boss.roots[i];
@@ -25,6 +27,7 @@ export function updateDruidActiveEffects(boss, players, bounds, dt, now) {
     if (now >= r.nextTickAt) {
       r.nextTickAt += 500;
       for (const p of players.values()) {
+        if (isBossController(p)) continue;
         if (Math.hypot(p.x - r.x, p.y - r.y) <= r.radius + PLAYER_HIT_RADIUS) damagePlayer(p, 1, now);
       }
     }
@@ -36,6 +39,7 @@ export function updateDruidActiveEffects(boss, players, bounds, dt, now) {
     if (!ln.fired && now - ln.startTime >= ln.delayMs) {
       ln.fired = true;
       for (const p of players.values()) {
+        if (isBossController(p)) continue;
         if (pointToSegmentDist(p.x, p.y, ln.x1, ln.y1, ln.x2, ln.y2) <= LINE_HALF_WIDTH + PLAYER_HIT_RADIUS) {
           damagePlayer(p, 2, now, 1200);
         }
@@ -58,6 +62,7 @@ export function updateDruidActiveEffects(boss, players, bounds, dt, now) {
     const sw = boss.shockwave;
     boss.shockwave = null;
     for (const p of players.values()) {
+      if (isBossController(p)) continue;
       const dx = p.x - boss.x;
       const dy = p.y - boss.y;
       const dist = Math.hypot(dx, dy);
@@ -76,7 +81,7 @@ export function updateDruidActiveEffects(boss, players, bounds, dt, now) {
   if (boss.prison) {
     const pr = boss.prison;
     for (const p of players.values()) {
-      if (p.deadUntil > now) continue;
+      if (p.deadUntil > now || isBossController(p)) continue;
       for (const w of pr.walls) {
         if (w.hp <= 0) continue;
         const dx = p.x - w.x;
@@ -93,7 +98,7 @@ export function updateDruidActiveEffects(boss, players, bounds, dt, now) {
     }
     if (now - pr.startTime >= pr.durationMs) {
       for (const p of players.values()) {
-        if (Math.hypot(p.x - boss.x, p.y - boss.y) <= pr.radius) damagePlayer(p, 50, now);
+        if (!isBossController(p) && Math.hypot(p.x - boss.x, p.y - boss.y) <= pr.radius) damagePlayer(p, 50, now);
       }
       boss.prison = null;
     }
@@ -103,7 +108,7 @@ export function updateDruidActiveEffects(boss, players, bounds, dt, now) {
   if (boss.cage) {
     const cg = boss.cage;
     const captive = players.get(cg.targetId);
-    if (!captive || captive.deadUntil > now) {
+    if (!captive || captive.deadUntil > now || isBossController(captive)) {
       boss.cage = null;
     } else {
       captive.x = cg.x;
@@ -135,7 +140,7 @@ export function updateDruidActiveEffects(boss, players, bounds, dt, now) {
       continue;
     }
     const hitP = Array.from(players.values()).find(
-      (p) => !(p.deadUntil > now) && Math.hypot(p.x - bp.x, p.y - bp.y) <= PLAYER_HIT_RADIUS + bp.radius
+      (p) => !isBossController(p) && !(p.deadUntil > now) && Math.hypot(p.x - bp.x, p.y - bp.y) <= PLAYER_HIT_RADIUS + bp.radius
     );
     if (hitP) {
       if (!state.shields.has(hitP.id)) damagePlayer(hitP, 1, now);

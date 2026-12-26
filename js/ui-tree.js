@@ -4,7 +4,7 @@ import {
 } from './bosses/druid-tree.js';
 import { druidBoss } from './scenes/druid-scene.js';
 import { applyDruidTreeSelection } from './bosses/druid.js';
-import { send } from './network.js';
+import { send, changeScene } from './network.js';
 import { dom } from './ui-dom.js';
 
 let draftDruidNodes = new Set();
@@ -110,7 +110,6 @@ function drawTreeCanvas(canvas) {
   }
   c.restore();
 }
-
 export function renderDruidTree() {
   if (!dom.druidTreeWrap) return;
   let canvas = dom.druidTreeWrap.querySelector('canvas');
@@ -198,6 +197,27 @@ export function wireDruidTreeButtons(onSettingsSaved, setMenuOpen) {
     localStorage.setItem('ea_druid_nodes', JSON.stringify(chosen));
     if (state.hostConn) send(state.hostConn, { type: 'druid-tree', selectedIds: chosen });
     else { applyDruidTreeSelection(druidBoss, chosen); if (onSettingsSaved) onSettingsSaved(); }
+    setMenuOpen(false);
+  });
+
+  const playBossBtn = document.getElementById('playAsDruidBtn');
+  playBossBtn?.addEventListener('click', () => {
+    const chosen = Array.from(draftDruidNodes);
+    localStorage.setItem('ea_druid_nodes', JSON.stringify(chosen));
+
+    const enabling = !state.playingAsDruid;
+    state.playingAsDruid = enabling;
+    playBossBtn.textContent = enabling ? 'Stop Playing as Boss' : 'Play as Boss';
+
+    if (state.hostConn) {
+      send(state.hostConn, { type: 'druid-tree', selectedIds: chosen });
+      send(state.hostConn, { type: 'druid-play', active: enabling });
+    } else {
+      if (enabling && state.activeSceneId !== 'druid') changeScene('druid');
+      applyDruidTreeSelection(druidBoss, chosen);
+      druidBoss.playerControllerId = enabling ? state.myId : null;
+      if (onSettingsSaved) onSettingsSaved();
+    }
     setMenuOpen(false);
   });
 }

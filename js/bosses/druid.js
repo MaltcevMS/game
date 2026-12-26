@@ -25,6 +25,7 @@ export function createDruidBoss(x, y) {
     hitUntil: 0,
     immuneUntil: 0,
     moveSpeed: 130,
+    playerControllerId: null,
     upgrades: computeDruidUpgrades([]),
     lastRootTime: now - 1000,
     lastLineTime: now - 5000,
@@ -96,10 +97,63 @@ export function onDruidProjectileHit(boss, proj, now, amount = 1) {
   return { blocked: false, dealt: amount };
 }
 
+export function triggerDruidPlayerSkill(boss, skillId, aimX, aimY, players, now = performance.now()) {
+  if (!boss || boss.hp <= 0) return false;
+  const upg = boss.upgrades;
+  const cursorTarget = { x: aimX, y: aimY, estVx: 0, estVy: 0 };
+
+  if (skillId === 'thorn') {
+    if (now - boss.lastRootTime < upg.rootCooldownMs) return false;
+    boss.lastRootTime = now;
+    spawnDamagingRoots(boss, cursorTarget, now);
+    return true;
+  }
+  if (skillId === 'roots') {
+    if (now - boss.lastLineTime < upg.lineCooldownMs) return false;
+    boss.lastLineTime = now;
+    spawnThornLine(boss, cursorTarget, now);
+    return true;
+  }
+  if (skillId === 'seed') {
+    if (!upg.hasSeedSpell || boss.hp >= boss.maxHp || now - boss.lastSeedTime < 12000) return false;
+    boss.lastSeedTime = now;
+    boss.seeds.push({ id: `seed:${now}`, startTime: now, durationMs: 2000 });
+    return true;
+  }
+  if (skillId === 'shockwave') {
+    if (!upg.hasUltShockwave || boss.shockwave || now - boss.lastShockwaveTime < 20000) return false;
+    boss.lastShockwaveTime = now;
+    boss.shockwave = { startTime: now, chargeMs: 1500, radius: 310 };
+    return true;
+  }
+  if (skillId === 'cage') {
+    if (!upg.hasUltCage || boss.cage || now - boss.lastCageTime < 20000) return false;
+    let nearest = null;
+    let bestDist = 140;
+    for (const p of players.values()) {
+      if (p.id === boss.playerControllerId || p.deadUntil > now) continue;
+      const d = Math.hypot(p.x - aimX, p.y - aimY);
+      if (d <= bestDist) { bestDist = d; nearest = p; }
+    }
+    if (!nearest) return false;
+    boss.lastCageTime = now;
+    triggerCageUltimate(boss, nearest, now);
+    return true;
+  }
+  if (skillId === 'prison') {
+    if (!upg.hasUltPrison || boss.prison || now - boss.lastPrisonTime < 24000) return false;
+    boss.lastPrisonTime = now;
+    triggerPrisonUltimate(boss, players, now);
+    return true;
+  }
+  return false;
+}
+
 export function updateDruidBoss(boss, players, arenaBounds, dt, now) {
   trackPlayerVelocities(players, dt);
 
   for (const p of players.values()) {
+    if (p.id === boss.playerControllerId) continue;
     if (p.deadUntil > 0 && now >= p.deadUntil) {
       p.x = 180;
       p.y = arenaBounds.height / 2;
@@ -111,14 +165,15 @@ export function updateDruidBoss(boss, players, arenaBounds, dt, now) {
 
   if (boss.hp <= 0) return;
   const upg = boss.upgrades;
-  const target = selectTargetPlayer(boss, players, now);
+  const isControlled = Boolean(boss.playerControllerId && players.has(boss.playerControllerId));
+  const target = isControlled ? null : selectTargetPlayer(boss, players, now);
   const isChannelingCage = Boolean(boss.cage && boss.cage.hp > 0);
 
   processDestructibleHits(boss, now);
 
   if (isChannelingCage) {
     boss.facingAngle = Math.atan2(boss.cage.y - boss.y, boss.cage.x - boss.x);
-  } else {
+  } else if (!isControlled) {
     updateEvasionMovement(boss, players, arenaBounds, dt, now);
 
     if (target && now - boss.lastRootTime >= upg.rootCooldownMs) {
@@ -145,22 +200,23 @@ export function updateDruidBoss(boss, players, arenaBounds, dt, now) {
       boss.lastCageTime = now;
       triggerCageUltimate(boss, target, now);
     }
-    if (upg.hasUltBulletHell && boss.hp <= boss.maxHp * 0.3 && now - boss.lastBulletHellTick >= 1000) {
-      boss.lastBulletHellTick = now;
-      const baseAngle = Math.random() * Math.PI * 2;
-      for (let i = 0; i < 6; i++) {
-        const a = baseAngle + (Math.PI * 2 * i) / 6;
-        const el = ELEMENT_ORDER[Math.floor(Math.random() * ELEMENT_ORDER.length)];
-        boss.bossProjectiles.push({
-          id: `dproj:${now}:${i}`,
-          element: el,
-          x: boss.x + Math.cos(a) * (boss.radius + 8),
-          y: boss.y + Math.sin(a) * (boss.radius + 8),
-          vx: Math.cos(a) * 320,
-          vy: Math.sin(a) * 320,
-          radius: 8
-        });
-      }
+  }
+
+  if (upg.hasUltBulletHell && boss.hp <= boss.maxHp * 0.3 && now - boss.lastBulletHellTick >= 1000) {
+    boss.lastBulletHellTick = now;
+    const baseAngle = Math.random() * Math.PI * 2;
+    for (let i = 0; i < 6; i++) {
+      const a = baseAngle + (Math.PI * 2 * i) / 6;
+      const el = ELEMENT_ORDER[Math.floor(Math.random() * ELEMENT_ORDER.length)];
+      boss.bossProjectiles.push({
+        id: `dproj:${now}:${i}`,
+        element: el,
+        x: boss.x + Math.cos(a) * (boss.radius + 8),
+        y: boss.y + Math.sin(a) * (boss.radius + 8),
+        vx: Math.cos(a) * 320,
+        vy: Math.sin(a) * 320,
+        radius: 8
+      });
     }
   }
 

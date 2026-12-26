@@ -4,11 +4,19 @@ import { computeDruidUpgrades } from './druid-tree.js';
 
 export function serializeDruidBoss(boss, now = performance.now()) {
   return {
+    controllerId: boss.controllerId || null,
     x: boss.x,
     y: boss.y,
     facingAngle: boss.facingAngle,
     hp: boss.hp,
     immuneFor: Math.max(0, (boss.immuneUntil || 0) - now),
+    rootCdRem: Math.max(0, boss.upgrades.rootCooldownMs - (now - boss.lastRootTime)),
+    lineCdRem: Math.max(0, boss.upgrades.lineCooldownMs - (now - boss.lastLineTime)),
+    seedCdRem: Math.max(0, 12000 - (now - boss.lastSeedTime)),
+    shockCdRem: Math.max(0, 20000 - (now - boss.lastShockwaveTime)),
+    cageCdRem: Math.max(0, 20000 - (now - boss.lastCageTime)),
+    prisonCdRem: Math.max(0, 24000 - (now - boss.lastPrisonTime)),
+    bulletCdRem: Math.max(0, 12000 - (now - boss.lastBulletHellTick)),
     selectedIds: boss.upgrades.selectedIds,
     roots: boss.roots.map((r) => ({
       id: r.id, x: r.x, y: r.y, radius: r.radius,
@@ -37,12 +45,24 @@ export function serializeDruidBoss(boss, now = performance.now()) {
 
 export function syncDruidBoss(boss, data, now = performance.now()) {
   if (!data || !Number.isFinite(data.x) || !Number.isFinite(data.y)) return;
-  boss.x = data.x;
-  boss.y = data.y;
-  if (Number.isFinite(data.facingAngle)) boss.facingAngle = data.facingAngle;
+  boss.controllerId = typeof data.controllerId === 'string' ? data.controllerId : null;
+  if (boss.controllerId !== state.myId) {
+    boss.x = data.x;
+    boss.y = data.y;
+    if (Number.isFinite(data.facingAngle)) boss.facingAngle = data.facingAngle;
+  }
   if (Number.isFinite(data.hp)) boss.hp = data.hp;
   boss.immuneUntil = data.immuneFor > 0 ? now + data.immuneFor : 0;
   if (Array.isArray(data.selectedIds)) boss.upgrades = computeDruidUpgrades(data.selectedIds);
+
+  if (Number.isFinite(data.rootCdRem)) boss.lastRootTime = now - (boss.upgrades.rootCooldownMs - data.rootCdRem);
+  if (Number.isFinite(data.lineCdRem)) boss.lastLineTime = now - (boss.upgrades.lineCooldownMs - data.lineCdRem);
+  if (Number.isFinite(data.seedCdRem)) boss.lastSeedTime = now - (12000 - data.seedCdRem);
+  if (Number.isFinite(data.shockCdRem)) boss.lastShockwaveTime = now - (20000 - data.shockCdRem);
+  if (Number.isFinite(data.cageCdRem)) boss.lastCageTime = now - (20000 - data.cageCdRem);
+  if (Number.isFinite(data.prisonCdRem)) boss.lastPrisonTime = now - (24000 - data.prisonCdRem);
+  if (Number.isFinite(data.bulletCdRem)) boss.lastBulletHellTick = now - (12000 - data.bulletCdRem);
+
   if (Array.isArray(data.roots)) {
     boss.roots = data.roots.map((r) => ({ ...r, startTime: now - (r.elapsed || 0), expiresAt: now + (r.remMs || 0) }));
   }
@@ -69,7 +89,7 @@ export function stepDruidClientVisuals(boss, dt, now) {
   }
 
   const local = state.players.get(state.myId);
-  if (!local) return;
+  if (!local || boss.controllerId === state.myId) return;
 
   if (boss.prison) {
     for (const w of boss.prison.walls || []) {

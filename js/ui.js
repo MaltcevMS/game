@@ -2,6 +2,7 @@ import { ELEMENT_COLORS } from './config.js';
 import { state } from './state.js';
 import { SPELLS, getSpellById } from './spells/spell-registry.js';
 import { insertDummyPlayer, clearDummyPlayers } from './dummy-players.js';
+import { druidBoss } from './scenes/druid-scene.js';
 import {
   dom, SLOT_LABELS, applySpellIcon, setOnSceneSelect, setStatus,
   getConnectionMode, setConnectionMode, setNetworkUiLocked,
@@ -23,6 +24,46 @@ export {
   setNetworkUiLocked, setSceneExplorerVisible, setSceneExplorerCollapsed,
   fitArena, setElementSelectionLocked, renderSceneExplorer, updateDummyControlsUi
 };
+
+let lastDruidHudHtml = '';
+let cachedNormalHudHtml = '';
+
+export function getDruidSkillSlots() {
+  const upg = druidBoss.upgrades;
+  const slots = [
+    { key: '1', mouse: 'LMB', skillId: 'thorn', icon: '🌿', name: 'Thorn', cd: upg.rootCooldownMs, last: druidBoss.lastRootTime },
+    { key: '2', mouse: 'RMB', skillId: 'roots', icon: '🪵', name: 'Roots', cd: upg.lineCooldownMs, last: druidBoss.lastLineTime }
+  ];
+  let nextKey = 3;
+  if (upg.hasSeedSpell) slots.push({ key: String(nextKey++), skillId: 'seed', icon: '🌱', name: 'Heal Seed', cd: 12000, last: druidBoss.lastSeedTime });
+  if (upg.hasUltShockwave) slots.push({ key: String(nextKey++), skillId: 'shockwave', icon: '💥', name: 'ULT Push', cd: 20000, last: druidBoss.lastShockwaveTime });
+  if (upg.hasUltCage) slots.push({ key: String(nextKey++), skillId: 'cage', icon: '🕸️', name: 'ULT Cage', cd: 20000, last: druidBoss.lastCageTime });
+  if (upg.hasUltPrison) slots.push({ key: String(nextKey++), skillId: 'prison', icon: '🪨', name: 'ULT Prison', cd: 24000, last: druidBoss.lastPrisonTime });
+  return slots;
+}
+
+export function renderDruidHud(now = performance.now()) {
+  const row = document.getElementById('hudSpellRow');
+  const powerCols = document.getElementById('elementalPowerColumns');
+  if (!row) return;
+  if (!cachedNormalHudHtml) cachedNormalHudHtml = row.innerHTML;
+  if (powerCols) powerCols.style.display = 'none';
+
+  if (dom.hudHpFill && dom.hudHpText) {
+    const hp = Math.max(0, Math.ceil(druidBoss.hp));
+    dom.hudHpFill.style.width = ((hp / druidBoss.maxHp) * 100) + '%';
+    dom.hudHpFill.style.backgroundColor = '#22c55e';
+    dom.hudHpText.textContent = hp + ' / ' + druidBoss.maxHp + ' HP (DRUID)';
+  }
+
+  const slots = getDruidSkillSlots();
+  const html = slots.map((s) => {
+    const rem = Math.max(0, (s.last + s.cd - now) / 1000);
+    const label = s.mouse ? s.key + '/' + s.mouse : s.key;
+    return `<div class="hud-slot-wrap" title="${s.name} (${label})"><div class="hud-spell-box" style="position:relative;border-color:#4ade80;background:#14532d44;opacity:${rem > 0 ? 0.55 : 1}"><span class="hud-spell-icon" style="color:#4ade80">${s.icon}</span><span style="position:absolute;top:2px;left:4px;font:800 9px system-ui;color:#fef08a">${label}</span>${rem > 0 ? `<span style="position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,0.68);font:800 12px system-ui;color:#fff">${rem.toFixed(1)}s</span>` : ''}</div></div>`;
+  }).join('');
+  if (html !== lastDruidHudHtml) { row.innerHTML = html; lastDruidHudHtml = html; }
+}
 
 export function setMenuOpen(open) {
   state.menuOpen = Boolean(open);
@@ -61,6 +102,12 @@ export function cycleLastUsedSlotSpell(dir = 1) {
 }
 
 export function renderBottomHud() {
+  if (state.playingAsDruid && state.activeSceneId === 'druid') { renderDruidHud(); return; }
+  const row = document.getElementById('hudSpellRow');
+  if (row && lastDruidHudHtml && cachedNormalHudHtml) {
+    row.innerHTML = cachedNormalHudHtml;
+    lastDruidHudHtml = '';
+  }
   const color = ELEMENT_COLORS[state.selectedElement] || '#ef4444';
   for (const wrap of document.querySelectorAll('.hud-slot-wrap')) {
     const slot = wrap.dataset.hudSlot;
@@ -76,11 +123,11 @@ export function renderBottomHud() {
   const localPlayer = state.players.get(state.myId);
   if (localPlayer && dom.hudHpFill && dom.hudHpText) {
     const hp = Math.max(0, Math.min(10, Math.round(localPlayer.hp ?? 10)));
+    dom.hudHpFill.style.backgroundColor = color;
     dom.hudHpFill.style.width = ((hp / 10) * 100) + '%';
     dom.hudHpText.textContent = hp + '/10';
   }
 }
-
 function selectMenuTab(tabName) {
   for (const t of [
     { id: 'connection', btn: dom.tabConnectionBtn, panel: dom.panelConnection },

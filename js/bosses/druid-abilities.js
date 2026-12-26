@@ -41,7 +41,7 @@ function estimatePlayerVelocity(player) {
 }
 
 export function selectTargetPlayer(boss, players, now) {
-  const alive = Array.from(players.values()).filter((p) => !(p.deadUntil > now));
+  const alive = Array.from(players.values()).filter((p) => !(p.deadUntil > now) && p.id !== boss.controllerId);
   if (!alive.length) return null;
   if (boss.upgrades.targetWeakest) {
     return alive.reduce((weak, p) => ((p.hp ?? 10) < (weak.hp ?? 10) ? p : weak), alive[0]);
@@ -49,12 +49,22 @@ export function selectTargetPlayer(boss, players, now) {
   return findClosestPlayer(new Map(alive.map((p) => [p.id, p])), boss.x, boss.y);
 }
 
-export function spawnDamagingRoots(boss, target, now) {
+export function spawnDamagingRoots(boss, target, now, overridePoint = null) {
   const upg = boss.upgrades;
   const delaySec = upg.rootDelayMs / 1000;
-  const vel = upg.predictRoots ? estimatePlayerVelocity(target) : { vx: 0, vy: 0 };
-  const baseX = target.x + vel.vx * delaySec;
-  const baseY = target.y + vel.vy * delaySec;
+  let baseX;
+  let baseY;
+
+  if (overridePoint && Number.isFinite(overridePoint.x) && Number.isFinite(overridePoint.y)) {
+    baseX = overridePoint.x;
+    baseY = overridePoint.y;
+  } else if (target) {
+    const vel = upg.predictRoots ? estimatePlayerVelocity(target) : { vx: 0, vy: 0 };
+    baseX = target.x + vel.vx * delaySec;
+    baseY = target.y + vel.vy * delaySec;
+  } else {
+    return;
+  }
 
   for (let i = 0; i < upg.rootCount; i++) {
     let ox = 0;
@@ -78,10 +88,18 @@ export function spawnDamagingRoots(boss, target, now) {
   }
 }
 
-export function spawnThornLine(boss, target, now) {
+export function spawnThornLine(boss, target, now, overridePoint = null) {
   const upg = boss.upgrades;
-  const vel = upg.predictLine ? estimatePlayerVelocity(target) : { vx: 0, vy: 0 };
-  const baseAngle = Math.atan2(target.y + vel.vy - boss.y, target.x + vel.vx - boss.x);
+  let baseAngle;
+
+  if (overridePoint && Number.isFinite(overridePoint.x) && Number.isFinite(overridePoint.y)) {
+    baseAngle = Math.atan2(overridePoint.y - boss.y, overridePoint.x - boss.x);
+  } else if (target) {
+    const vel = upg.predictLine ? estimatePlayerVelocity(target) : { vx: 0, vy: 0 };
+    baseAngle = Math.atan2(target.y + vel.vy - boss.y, target.x + vel.vx - boss.x);
+  } else {
+    return;
+  }
   boss.facingAngle = baseAngle;
 
   const count = upg.lineCount || 1;
@@ -103,7 +121,6 @@ export function spawnThornLine(boss, target, now) {
     });
   }
 }
-
 export function triggerPrisonUltimate(boss, players, now) {
   const walls = [];
   const count = 12;
@@ -122,10 +139,10 @@ export function triggerPrisonUltimate(boss, players, now) {
       hitUntil: 0
     });
   }
+  const targets = Array.from(players.values()).filter((p) => !(p.deadUntil > now) && p.id !== boss.controllerId);
   let idx = 0;
-  for (const p of players.values()) {
-    if (p.deadUntil > now) continue;
-    const a = (Math.PI * 2 * idx++) / Math.max(1, players.size);
+  for (const p of targets) {
+    const a = (Math.PI * 2 * idx++) / Math.max(1, targets.length);
     p.x = boss.x + Math.cos(a) * 85;
     p.y = boss.y + Math.sin(a) * 85;
   }

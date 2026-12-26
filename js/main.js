@@ -2,6 +2,7 @@ import { MOVEMENT_KEYS, NETWORK_UPDATE_MS, WORLD_UPDATE_MS, ELEMENT_ORDER } from
 import { state, isPetrified, currentChargeRatio } from './state.js';
 import { getActiveScene, applyScene, resetPlayersForScene, getInitialSceneId } from './scenes/scene-manager.js';
 import { druidBoss } from './scenes/druid-scene.js';
+import { triggerDruidPlayerSkill } from './bosses/druid.js';
 import { stepDruidClientVisuals } from './bosses/druid-sync.js';
 import { createPlayer, updatePlayer, updateFloatingDamage } from './physics.js';
 import { updateLocalBeamState, updateBeams } from './spells/elemental-beam.js';
@@ -20,7 +21,8 @@ import { renderPowerPoolsUi, computeSpellCost, spendPower } from './elemental-po
 import {
   dom, fitArena, setMenuOpen, selectElement, setElementSelectionLocked,
   renderSceneExplorer, setSceneExplorerVisible, setOnSceneSelect, initUiEvents,
-  renderBottomHud, setLastUsedSlot, cycleLastUsedSlotSpell, updateDummyControlsUi
+  renderBottomHud, setLastUsedSlot, cycleLastUsedSlotSpell, updateDummyControlsUi,
+  getDruidSkillSlots, renderDruidHud
 } from './ui.js';
 import { send, changeScene, broadcastWorldState, startHostOrJoin } from './network.js';
 import { renderFrame } from './renderer.js';
@@ -34,9 +36,38 @@ const BUTTON_TO_SLOT = { 0: 'lmb', 1: 'mmb', 2: 'rmb' };
 const SLOT_TO_BUTTON_MASK = { lmb: 1, mmb: 4, rmb: 2 };
 let heldChannelSlot = null;
 
+function isLocalDruidBoss() {
+  return Boolean(state.playingAsDruid && state.activeSceneId === 'druid');
+}
+
+function castLocalDruidSkill(skillId) {
+  const now = performance.now();
+  const tx = state.mouse.x;
+  const ty = state.mouse.y;
+  druidBoss.facingAngle = Math.atan2(ty - druidBoss.y, tx - druidBoss.x);
+  if (state.hostConn) {
+    send(state.hostConn, { type: 'druid-skill', skillId, x: tx, y: ty });
+    return;
+  }
+  if (triggerDruidPlayerSkill(druidBoss, skillId, tx, ty, state.players, now) && state.isHost) {
+    broadcastWorldState();
+  }
+}
+
 function sendLocalPlayerState(now = performance.now()) {
   const player = state.players.get(state.myId);
   if (!player || !state.hostConn) return;
+  if (isLocalDruidBoss()) {
+    send(state.hostConn, {
+      type: 'state',
+      name: state.playerName,
+      color: state.playerColor,
+      x: druidBoss.x,
+      y: druidBoss.y,
+      angle: druidBoss.facingAngle
+    });
+    return;
+  }
   send(state.hostConn, {
     type: 'state',
     name: state.playerName,
@@ -70,7 +101,6 @@ function updateMouseWorldCoords(clientX, clientY) {
     state.mouse.y = canvasY;
   }
 }
-
 function stopHeldChannels() {
   const wasActive = state.isBeaming || heldChannelSlot !== null;
   if (!wasActive) return;
@@ -215,11 +245,10 @@ function castInstantSpell(spellId) {
 
   if (spawned && state.isHost) broadcastWorldState();
 }
-
 window.addEventListener('contextmenu', (event) => event.preventDefault());
 
 window.addEventListener('wheel', (event) => {
-  if (state.menuOpen || event.deltaY === 0) return;
+  if (state.menuOpen || event.deltaY === 0 || isLocalDruidBoss()) return;
   event.preventDefault();
   if (state.isAimingArc) {
     state.arcCurve = stepArcCurve(state.arcCurve, event.deltaY);
@@ -275,11 +304,22 @@ window.addEventListener('keydown', (event) => {
   }
   const target = event.target;
   if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
+
+  if (!state.menuOpen && isLocalDruidBoss() && event.code.startsWith('Digit')) {
+    const num = event.code.slice(5);
+    const slot = getDruidSkillSlots().find((s) => s.key === num);
+    if (slot) {
+      event.preventDefault();
+      castLocalDruidSkill(slot.skillId);
+      return;
+    }
+  }
+
   const element = { Digit1: 'fire', Digit2: 'water', Digit3: 'earth' }[event.code];
-  if (element) selectElement(element);
+  if (element && !isLocalDruidBoss()) selectElement(element);
   if (state.menuOpen) return;
-  if (event.code === 'KeyQ') { cycleLastUsedSlotSpell(-1); return; }
-  if (event.code === 'KeyE') { cycleLastUsedSlotSpell(1); return; }
+  if (event.code === 'KeyQ' && !isLocalDruidBoss()) { cycleLastUsedSlotSpell(-1); return; }
+  if (event.code === 'KeyE' && !isLocalDruidBoss()) { cycleLastUsedSlotSpell(1); return; }
   if (MOVEMENT_KEYS.has(event.code)) event.preventDefault();
   state.keys.add(event.code);
 });
@@ -293,10 +333,18 @@ window.addEventListener('blur', () => {
   finishShieldHold();
   stopHeldChannels();
 });
-
 dom.canvas.addEventListener('pointerdown', (event) => {
   dom.canvas.focus();
   const now = performance.now();
+
+  if (isLocalDruidBoss()) {
+    event.preventDefault();
+    updateMouseWorldCoords(event.clientX, event.clientY);
+    if (event.button === 0) castLocalDruidSkill('thorn');
+    else if (event.button === 2) castLocalDruidSkill('roots');
+    return;
+  }
+
   const player = state.players.get(state.myId);
   if (player && (isPetrified(player, now) || player.deadUntil > now)) return;
 
@@ -384,7 +432,6 @@ window.addEventListener('pointercancel', (event) => {
 });
 window.addEventListener('resize', fitArena);
 window.addEventListener('popstate', () => changeScene(getInitialSceneId()));
-
 setOnSceneSelect(changeScene);
 initUiEvents(startHostOrJoin, () => { if (state.isHost) broadcastWorldState(); });
 resetPlayersForScene(() => {
@@ -404,6 +451,27 @@ function frame(now) {
   const deltaSeconds = Math.min((now - previousFrame) / 1000, 0.05);
   previousFrame = now;
 
+  if (isLocalDruidBoss()) {
+    const localPlayer = state.players.get(state.myId);
+    if (localPlayer) { localPlayer.x = -9999; localPlayer.y = -9999; }
+    if (druidBoss.hp > 0 && !(druidBoss.cage && druidBoss.cage.hp > 0)) {
+      const hx = Number(state.keys.has('KeyD') || state.keys.has('ArrowRight'))
+        - Number(state.keys.has('KeyA') || state.keys.has('ArrowLeft'));
+      const vy = Number(state.keys.has('KeyS') || state.keys.has('ArrowDown'))
+        - Number(state.keys.has('KeyW') || state.keys.has('ArrowUp'));
+      const len = Math.hypot(hx, vy);
+      if (len > 0) {
+        const scene = getActiveScene();
+        const pad = druidBoss.radius + 24;
+        druidBoss.x = Math.max(pad, Math.min(scene.width - pad, druidBoss.x + (hx / len) * druidBoss.moveSpeed * deltaSeconds));
+        druidBoss.y = Math.max(pad, Math.min(scene.height - pad, druidBoss.y + (vy / len) * druidBoss.moveSpeed * deltaSeconds));
+      }
+      druidBoss.facingAngle = Math.atan2(state.mouse.y - druidBoss.y, state.mouse.x - druidBoss.x);
+    }
+    state.camera.x = druidBoss.x;
+    state.camera.y = druidBoss.y;
+  }
+
   if (!state.hostConn) {
     getActiveScene().update(now, () => {
       state.isAimingArc = false; state.isAimingWall = false; state.isChargingCircle = false; state.isShielding = false;
@@ -413,7 +481,9 @@ function frame(now) {
     stepDruidClientVisuals(druidBoss, deltaSeconds, now);
   }
 
-  updatePlayer(deltaSeconds, now);
+  if (!isLocalDruidBoss()) {
+    updatePlayer(deltaSeconds, now);
+  }
   const dummyCast = updateDummies(now);
   if (dummyCast && state.isHost) broadcastWorldState();
   updateDummyControlsUi();
@@ -435,8 +505,14 @@ function frame(now) {
     if (localPlayer && !spendPower(localPlayer, state.selectedElement, drain)) stopHeldChannels();
   }
 
-  renderPowerPoolsUi();
-  renderBottomHud();
+  if (isLocalDruidBoss()) {
+    renderDruidHud(now);
+  } else {
+    const powerCols = document.getElementById('elementalPowerColumns');
+    if (powerCols) powerCols.style.display = '';
+    renderPowerPoolsUi();
+    renderBottomHud();
+  }
   renderFrame(ctx, dom.canvas, now);
 
   if (now - lastNetworkUpdate >= NETWORK_UPDATE_MS) { sendLocalPlayerState(now); lastNetworkUpdate = now; }
