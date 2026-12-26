@@ -27,7 +27,7 @@ export function renderDruidSkills() {
   dom.druidSkillList.replaceChildren();
   const sel = draftDruidNodes;
   const thornDelay = (0.7 - (sel.has('root_delay') ? 0.1 : 0)).toFixed(1);
-  const thornCd = Math.max(0.3, 2.0 - (sel.has('root_cd_1') ? 0.5 : 0) - (sel.has('root_cd_2') ? 1.0 : 0) - (sel.has('root_cd_bot') ? 0.5 : 0)).toFixed(1);
+  const thornCd = Math.max(0.3, 2.0 - (sel.has('root_cd_1') ? 0.2 : 0) - (sel.has('root_cd_2') ? 0.2 : 0) - (sel.has('root_cd_bot') ? 0.2 : 0)).toFixed(1);
   const thornCount = 1 + (sel.has('root_count_1') ? 1 : 0) + (sel.has('root_count_2') ? 2 : 0);
   const rootsCount = 1 + (sel.has('line_count_top') ? 1 : 0) + (sel.has('line_count_mid') ? 1 : 0);
   const rootsCd = Math.max(3.0, 10.0 - (sel.has('line_cd_mid_1') ? 1.0 : 0) - (sel.has('line_cd_mid_2') ? 2.0 : 0) - (sel.has('line_cd_bot') ? 1.0 : 0)).toFixed(1);
@@ -62,6 +62,7 @@ export function renderDruidSkills() {
     dom.druidSkillList.appendChild(card);
   }
 }
+
 
 function drawTreeCanvas(canvas) {
   const rect = canvas.getBoundingClientRect();

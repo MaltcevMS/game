@@ -24,7 +24,7 @@ export function createDruidBoss(x, y) {
     maxHp: DRUID_MAX_HP,
     hitUntil: 0,
     immuneUntil: 0,
-    moveSpeed: 130,
+    moveSpeed: 169,
     playerControllerId: null,
     upgrades: computeDruidUpgrades([]),
     lastRootTime: now - 1000,
