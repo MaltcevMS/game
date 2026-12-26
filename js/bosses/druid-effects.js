@@ -1,6 +1,6 @@
 import { PLAYER_HIT_RADIUS } from '../config.js';
 import { state } from '../state.js';
-import { LINE_HALF_WIDTH, pointToSegmentDist } from './druid-abilities.js';
+import { LINE_HALF_WIDTH, pointToSegmentDist, destroyPlayerWallsByDruidSpells } from './druid-abilities.js';
 
 function damagePlayer(player, amount, now, stunMs = 0) {
   if (!player || player.deadUntil > now) return;
@@ -18,6 +18,7 @@ function damagePlayer(player, amount, now, stunMs = 0) {
 }
 
 export function updateDruidActiveEffects(boss, players, bounds, dt, now) {
+  destroyPlayerWallsByDruidSpells(boss, now);
   // Damaging Roots (1 dmg each 0.5s for 1.5s; max 1 hit per pulse across overlapping areas)
   for (let i = boss.roots.length - 1; i >= 0; i--) {
     const r = boss.roots[i];

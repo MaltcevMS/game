@@ -1,5 +1,6 @@
 import { PROJECTILE_RADIUS, BEAM_RADIUS, MOVE_SPEED } from '../config.js';
 import { state } from '../state.js';
+import { getActiveScene } from '../scenes/scene-manager.js';
 import { computeBeams } from '../spells/elemental-beam.js';
 import { findClosestPlayer } from './base-boss.js';
 
@@ -12,6 +13,72 @@ export function pointToSegmentDist(px, py, x1, y1, x2, y2) {
   const lenSq = dx * dx + dy * dy || 1;
   const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
   return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+function removePlayerWall(id, wall, scene) {
+  if (wall.obstacleRef && scene?.obstacles) {
+    const idx = scene.obstacles.indexOf(wall.obstacleRef);
+    if (idx !== -1) scene.obstacles.splice(idx, 1);
+  }
+  state.walls.delete(id);
+}
+
+export function resolveDruidWallCollisions(boss, now = performance.now()) {
+  if (!boss) return;
+  const scene = getActiveScene();
+  let smashedOne = false;
+
+  for (const [id, wall] of state.walls) {
+    if (wall.passable) continue;
+    const dx = boss.x - wall.x;
+    const dy = boss.y - wall.y;
+    const dist = Math.hypot(dx, dy);
+    const minDist = boss.radius + wall.radius;
+    if (dist < minDist) {
+      const nx = dist > 0.001 ? dx / dist : 1;
+      const ny = dist > 0.001 ? dy / dist : 0;
+      boss.x = wall.x + nx * minDist;
+      boss.y = wall.y + ny * minDist;
+
+      if (!smashedOne && now - (boss.lastWallSmashAt ?? -Infinity) >= 450) {
+        boss.lastWallSmashAt = now;
+        smashedOne = true;
+        removePlayerWall(id, wall, scene);
+      }
+    }
+  }
+}
+
+export function destroyPlayerWallsByDruidSpells(boss, now = performance.now()) {
+  if (!boss || state.walls.size === 0) return;
+  const scene = getActiveScene();
+
+  for (const [id, wall] of state.walls) {
+    if (wall.passable) continue;
+    let hit = false;
+
+    for (const r of boss.roots) {
+      if (now - r.startTime >= r.delayMs && Math.hypot(wall.x - r.x, wall.y - r.y) <= r.radius + wall.radius) {
+        hit = true;
+        break;
+      }
+    }
+    if (!hit) {
+      for (const ln of boss.lines) {
+        if (ln.fired && pointToSegmentDist(wall.x, wall.y, ln.x1, ln.y1, ln.x2, ln.y2) <= LINE_HALF_WIDTH + wall.radius) {
+          hit = true;
+          break;
+        }
+      }
+    }
+    if (!hit && boss.shockwave && now - boss.shockwave.startTime >= boss.shockwave.chargeMs) {
+      if (Math.hypot(wall.x - boss.x, wall.y - boss.y) <= boss.shockwave.radius + wall.radius) {
+        hit = true;
+      }
+    }
+
+    if (hit) removePlayerWall(id, wall, scene);
+  }
 }
 
 export function trackPlayerVelocities(players, dt) {
@@ -41,30 +108,19 @@ function estimatePlayerVelocity(player) {
 }
 
 export function selectTargetPlayer(boss, players, now) {
-  const alive = Array.from(players.values()).filter((p) => !(p.deadUntil > now) && p.id !== boss.controllerId);
+  const alive = Array.from(players.values()).filter((p) => !(p.deadUntil > now));
   if (!alive.length) return null;
   if (boss.upgrades.targetWeakest) {
     return alive.reduce((weak, p) => ((p.hp ?? 10) < (weak.hp ?? 10) ? p : weak), alive[0]);
   }
   return findClosestPlayer(new Map(alive.map((p) => [p.id, p])), boss.x, boss.y);
 }
-
-export function spawnDamagingRoots(boss, target, now, overridePoint = null) {
+export function spawnDamagingRoots(boss, target, now) {
   const upg = boss.upgrades;
   const delaySec = upg.rootDelayMs / 1000;
-  let baseX;
-  let baseY;
-
-  if (overridePoint && Number.isFinite(overridePoint.x) && Number.isFinite(overridePoint.y)) {
-    baseX = overridePoint.x;
-    baseY = overridePoint.y;
-  } else if (target) {
-    const vel = upg.predictRoots ? estimatePlayerVelocity(target) : { vx: 0, vy: 0 };
-    baseX = target.x + vel.vx * delaySec;
-    baseY = target.y + vel.vy * delaySec;
-  } else {
-    return;
-  }
+  const vel = upg.predictRoots ? estimatePlayerVelocity(target) : { vx: 0, vy: 0 };
+  const baseX = target.x + vel.vx * delaySec;
+  const baseY = target.y + vel.vy * delaySec;
 
   for (let i = 0; i < upg.rootCount; i++) {
     let ox = 0;
@@ -88,18 +144,10 @@ export function spawnDamagingRoots(boss, target, now, overridePoint = null) {
   }
 }
 
-export function spawnThornLine(boss, target, now, overridePoint = null) {
+export function spawnThornLine(boss, target, now) {
   const upg = boss.upgrades;
-  let baseAngle;
-
-  if (overridePoint && Number.isFinite(overridePoint.x) && Number.isFinite(overridePoint.y)) {
-    baseAngle = Math.atan2(overridePoint.y - boss.y, overridePoint.x - boss.x);
-  } else if (target) {
-    const vel = upg.predictLine ? estimatePlayerVelocity(target) : { vx: 0, vy: 0 };
-    baseAngle = Math.atan2(target.y + vel.vy - boss.y, target.x + vel.vx - boss.x);
-  } else {
-    return;
-  }
+  const vel = upg.predictLine ? estimatePlayerVelocity(target) : { vx: 0, vy: 0 };
+  const baseAngle = Math.atan2(target.y + vel.vy - boss.y, target.x + vel.vx - boss.x);
   boss.facingAngle = baseAngle;
 
   const count = upg.lineCount || 1;
@@ -121,6 +169,7 @@ export function spawnThornLine(boss, target, now, overridePoint = null) {
     });
   }
 }
+
 export function triggerPrisonUltimate(boss, players, now) {
   const walls = [];
   const count = 12;
@@ -139,10 +188,10 @@ export function triggerPrisonUltimate(boss, players, now) {
       hitUntil: 0
     });
   }
-  const targets = Array.from(players.values()).filter((p) => !(p.deadUntil > now) && p.id !== boss.controllerId);
   let idx = 0;
-  for (const p of targets) {
-    const a = (Math.PI * 2 * idx++) / Math.max(1, targets.length);
+  for (const p of players.values()) {
+    if (p.deadUntil > now) continue;
+    const a = (Math.PI * 2 * idx++) / Math.max(1, players.size);
     p.x = boss.x + Math.cos(a) * 85;
     p.y = boss.y + Math.sin(a) * 85;
   }
@@ -247,4 +296,5 @@ export function updateEvasionMovement(boss, players, bounds, dt, now) {
     boss.x = Math.max(pad, Math.min(bounds.width - pad, boss.x + (dodgeX / len) * speed * dt));
     boss.y = Math.max(pad, Math.min(bounds.height - pad, boss.y + (dodgeY / len) * speed * dt));
   }
+  resolveDruidWallCollisions(boss, now);
 }
