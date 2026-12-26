@@ -120,7 +120,7 @@ export function initUiEvents(onHostOrJoin, onSettingsSaved) {
   if (dom.playerNameInput) { dom.playerNameInput.value = state.playerName; dom.playerNameInput.addEventListener('input', () => { state.playerName = dom.playerNameInput.value.trim().slice(0, 16); localStorage.setItem('ea_player_name', state.playerName); const localPlayer = state.players.get(state.myId); if (localPlayer) localPlayer.name = state.playerName; }); }
   dom.modeP2pBtn?.addEventListener('click', () => setConnectionMode('p2p'));
   dom.modeTurnBtn?.addEventListener('click', () => setConnectionMode('turn'));
-  setConnectionMode(connectionMode);
+  setConnectionMode(getConnectionMode());
   if (dom.joinInput) dom.joinInput.value = localStorage.getItem('ea_room_code') || 'Arena1';
   if (dom.turnUserInput) { dom.turnUserInput.value = localStorage.getItem('ea_turn_user') || ''; dom.turnUserInput.addEventListener('input', () => localStorage.setItem('ea_turn_user', dom.turnUserInput.value.trim())); }
   if (dom.turnPassInput) { dom.turnPassInput.value = localStorage.getItem('ea_turn_pass') || ''; dom.turnPassInput.addEventListener('input', () => localStorage.setItem('ea_turn_pass', dom.turnPassInput.value.trim())); }
