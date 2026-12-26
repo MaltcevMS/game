@@ -1,135 +1,225 @@
 import { ELEMENT_COLORS } from '../config.js';
 import { LINE_HALF_WIDTH } from './druid-abilities.js';
 
-function drawDruidCape(ctx, boss, now) {
+function drawLeaf(ctx, x, y, len, wid, angle, fill, stroke = '#14532d') {
   ctx.save();
-  ctx.translate(boss.x, boss.y);
-  ctx.rotate(boss.facingAngle);
-
-  const r = boss.radius;
-  const sway = Math.sin(now / 260) * 5;
-
-  // Outer emerald cloak
+  ctx.translate(x, y);
+  ctx.rotate(angle);
   ctx.beginPath();
-  ctx.moveTo(-4, -r + 4);
-  ctx.quadraticCurveTo(-r * 0.95, -r * 1.15, -r * 1.48, -r * 0.72 + sway);
-  ctx.quadraticCurveTo(-r * 1.62, sway * 0.6, -r * 1.48, r * 0.72 + sway);
-  ctx.quadraticCurveTo(-r * 0.95, r * 1.15, -4, r - 4);
+  ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(len * 0.48, -wid, len, 0);
+  ctx.quadraticCurveTo(len * 0.48, wid, 0, 0);
   ctx.closePath();
-
-  const grad = ctx.createLinearGradient(-4, 0, -r * 1.55, 0);
-  grad.addColorStop(0, '#064e3b');
-  grad.addColorStop(0.6, '#047857');
-  grad.addColorStop(1, '#10b981');
-  ctx.fillStyle = grad;
+  ctx.fillStyle = fill;
   ctx.fill();
-
-  ctx.strokeStyle = '#fbbf24';
-  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 1.2;
   ctx.stroke();
 
-  // Inner cape fold lines
-  ctx.strokeStyle = 'rgba(6, 78, 59, 0.65)';
-  ctx.lineWidth = 2;
-  for (const offset of [-0.28, 0.28]) {
-    ctx.beginPath();
-    ctx.moveTo(-r * 0.55, r * offset);
-    ctx.quadraticCurveTo(-r * 1.05, r * offset * 1.4 + sway * 0.5, -r * 1.42, r * offset * 1.8 + sway);
-    ctx.stroke();
-  }
-
+  ctx.beginPath();
+  ctx.moveTo(len * 0.12, 0);
+  ctx.lineTo(len * 0.82, 0);
+  ctx.strokeStyle = 'rgba(20, 83, 45, 0.55)';
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
   ctx.restore();
 }
 
-function drawDruidHorns(ctx, boss) {
+function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
+  const r = boss.radius;
+  const hit = boss.hitUntil > now;
+  const sway = Math.sin(now / 260) * 3.5;
+
+  // Cooldown ring
+  ctx.beginPath();
+  ctx.arc(boss.x, boss.y, r + 14, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * cooldownRatio);
+  ctx.strokeStyle = cooldownRatio >= 1 ? '#d9ed92' : 'rgba(148, 163, 184, 0.45)';
+  ctx.lineWidth = 3.5;
+  ctx.stroke();
+
   ctx.save();
   ctx.translate(boss.x, boss.y);
-  ctx.rotate(boss.facingAngle);
+  // Rotate so local +Y is the back (cape) and +X is forward (facingAngle)
+  ctx.rotate(boss.facingAngle - Math.PI / 2);
 
-  const r = boss.radius;
+  // 1. Bark Arms & Leaf Bracers (sides)
   for (const side of [-1, 1]) {
     ctx.save();
-    ctx.scale(1, side);
+    ctx.scale(side, 1);
 
-    // Tapered main sweeping horn silhouette
+    // Forearm & hand
     ctx.beginPath();
-    ctx.moveTo(-4, r - 10);
-    ctx.bezierCurveTo(10, r + 14, -4, r + 32, -26, r + 26);
-    ctx.bezierCurveTo(-12, r + 22, -2, r + 10, 8, r - 6);
+    ctx.moveTo(r * 0.72, -4);
+    ctx.quadraticCurveTo(r * 1.18, 8, r * 1.24, 30);
+    ctx.lineTo(r * 1.14, 38);
+    ctx.lineTo(r * 1.07, 32);
+    ctx.lineTo(r * 0.98, 36);
+    ctx.quadraticCurveTo(r * 0.95, 16, r * 0.65, 10);
     ctx.closePath();
-
-    const hornGrad = ctx.createLinearGradient(2, r - 8, -24, r + 26);
-    hornGrad.addColorStop(0, '#78350f');
-    hornGrad.addColorStop(0.55, '#d97706');
-    hornGrad.addColorStop(1, '#fef08a');
-    ctx.fillStyle = hornGrad;
+    ctx.fillStyle = hit ? '#86efac' : '#7c4a2d';
     ctx.fill();
-    ctx.strokeStyle = '#451a03';
+    ctx.strokeStyle = '#3b1f0e';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    // Bracer leaves
+    drawLeaf(ctx, r * 0.92, 12, 14, 4.5, 0.65, '#4ade80');
+    drawLeaf(ctx, r * 1.05, 16, 13, 4.2, 1.05, '#22c55e');
+    drawLeaf(ctx, r * 1.12, 8, 12, 3.8, 0.25, '#84cc16');
+
+    // Layered Shoulder Pauldrons (autumn gold -> mossy green)
+    const pauldronRows = [
+      { y: 12, color: '#22c55e' },
+      { y: 4, color: '#65a30d' },
+      { y: -4, color: '#ca8a04' }
+    ];
+    for (const row of pauldronRows) {
+      for (let k = 0; k < 3; k++) {
+        drawLeaf(ctx, r * (0.68 + k * 0.14), row.y + k * 2, 16, 5.8, 0.85 + k * 0.2, hit ? '#bbf7d0' : row.color);
+      }
+    }
+    ctx.restore();
+  }
+
+  // 2. Draped Emerald Cloak with Gold Trim (back)
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.78, 4);
+  ctx.quadraticCurveTo(-r * 1.02, r * 0.85, -r * 0.88 + sway, r * 1.48);
+  ctx.quadraticCurveTo(-r * 0.45, r * 1.32 + sway * 0.5, 0 + sway * 0.6, r * 1.56);
+  ctx.quadraticCurveTo(r * 0.45, r * 1.32 + sway * 0.5, r * 0.88 + sway, r * 1.48);
+  ctx.quadraticCurveTo(r * 1.02, r * 0.85, r * 0.78, 4);
+  ctx.closePath();
+
+  const cloakGrad = ctx.createLinearGradient(0, 4, 0, r * 1.56);
+  cloakGrad.addColorStop(0, '#065f46');
+  cloakGrad.addColorStop(0.55, '#15803d');
+  cloakGrad.addColorStop(1, '#166534');
+  ctx.fillStyle = hit ? '#4ade80' : cloakGrad;
+  ctx.fill();
+  ctx.strokeStyle = '#eab308';
+  ctx.lineWidth = 2.6;
+  ctx.stroke();
+
+  // Inner cape cowl fold with gold border
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.74, 8);
+  ctx.quadraticCurveTo(-r * 0.35, r * 0.62, 0, r * 0.48);
+  ctx.quadraticCurveTo(r * 0.35, r * 0.62, r * 0.74, 8);
+  ctx.quadraticCurveTo(r * 0.52, r * 0.88, 0, r * 0.82);
+  ctx.quadraticCurveTo(-r * 0.52, r * 0.88, -r * 0.74, 8);
+  ctx.closePath();
+  ctx.fillStyle = '#047857';
+  ctx.fill();
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Gold leaf embroidery at cloak hem
+  drawLeaf(ctx, 0 + sway * 0.5, r * 1.44, 13, 4.5, -Math.PI / 2, '#facc15', '#854d0e');
+  drawLeaf(ctx, -6 + sway * 0.5, r * 1.44, 11, 3.8, -Math.PI * 0.72, '#fde047', '#854d0e');
+  drawLeaf(ctx, 6 + sway * 0.5, r * 1.44, 11, 3.8, -Math.PI * 0.28, '#fde047', '#854d0e');
+
+  // 3. Branching Wooden Antlers with Moss & Sprouts
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(side, 1);
+
+    // Main curved antler beam
+    ctx.beginPath();
+    ctx.moveTo(r * 0.42, -r * 0.28);
+    ctx.bezierCurveTo(r * 1.05, -r * 0.55, r * 1.32, -r * 1.15, r * 0.88, -r * 1.65);
+    ctx.bezierCurveTo(r * 1.08, -r * 1.15, r * 0.86, -r * 0.68, r * 0.36, -r * 0.46);
+    ctx.closePath();
+    ctx.fillStyle = '#78350f';
+    ctx.fill();
+    ctx.strokeStyle = '#3b1f0e';
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // Forward tapered antler tine
-    ctx.beginPath();
-    ctx.moveTo(2, r + 4);
-    ctx.quadraticCurveTo(16, r + 10, 22, r + 21);
-    ctx.quadraticCurveTo(11, r + 15, -1, r + 11);
-    ctx.closePath();
-    ctx.fillStyle = '#f59e0b';
-    ctx.fill();
-    ctx.strokeStyle = '#451a03';
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
+    // Inner antler tines
+    const tines = [
+      { bx: r * 0.78, by: -r * 0.68, tx: r * 0.56, ty: -r * 1.12 },
+      { bx: r * 0.96, by: -r * 1.02, tx: r * 0.68, ty: -r * 1.42 },
+      { bx: r * 1.02, by: -r * 0.85, tx: r * 1.28, ty: -r * 1.08 }
+    ];
+    for (const t of tines) {
+      ctx.beginPath();
+      ctx.moveTo(t.bx - 3, t.by);
+      ctx.quadraticCurveTo((t.bx + t.tx) * 0.5 - 4, (t.by + t.ty) * 0.5, t.tx, t.ty);
+      ctx.quadraticCurveTo((t.bx + t.tx) * 0.5 + 3, (t.by + t.ty) * 0.5, t.bx + 3, t.by + 4);
+      ctx.closePath();
+      ctx.fillStyle = '#92400e';
+      ctx.fill();
+      ctx.strokeStyle = '#3b1f0e';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
 
-    // Glowing nature rune leaf at the horn base
+    // Moss clumps & sprouting leaves on antlers
+    ctx.fillStyle = '#84cc16';
     ctx.beginPath();
-    ctx.ellipse(3, r - 2, 5, 2.6, 0.4, 0, Math.PI * 2);
-    ctx.fillStyle = '#4ade80';
+    ctx.arc(r * 0.84, -r * 0.66, 5.5, 0, Math.PI * 2);
+    ctx.arc(r * 1.02, -r * 1.12, 4.5, 0, Math.PI * 2);
     ctx.fill();
+
+    drawLeaf(ctx, r * 1.14, -r * 0.96, 13, 4, 0.2, '#4ade80');
+    drawLeaf(ctx, r * 0.64, -r * 1.24, 12, 3.8, -2.1, '#84cc16');
+    drawLeaf(ctx, r * 0.86, -r * 0.44, 11, 3.5, 1.3, '#22c55e');
 
     ctx.restore();
   }
 
-  ctx.restore();
-}
-
-function drawDruidTwoEyeBody(ctx, boss, cooldownRatio) {
-  // Cooldown ring
+  // 4. Lush Leaf-Canopy Head/Torso (No Eyes)
   ctx.beginPath();
-  ctx.arc(boss.x, boss.y, boss.radius + 10, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * cooldownRatio);
-  ctx.strokeStyle = cooldownRatio >= 1 ? '#d9ed92' : '#adb5bd';
-  ctx.lineWidth = 4;
-  ctx.stroke();
-
-  // Main body
-  ctx.beginPath();
-  ctx.arc(boss.x, boss.y, boss.radius, 0, Math.PI * 2);
-  ctx.fillStyle = boss.color;
+  ctx.arc(0, -2, r * 0.86, 0, Math.PI * 2);
+  ctx.fillStyle = hit ? '#86efac' : '#166534';
   ctx.fill();
-  ctx.strokeStyle = '#064e3b';
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#052e16';
+  ctx.lineWidth = 2.5;
   ctx.stroke();
 
-  // Two symmetric glowing eyes
-  ctx.save();
-  ctx.translate(boss.x, boss.y);
-  ctx.rotate(boss.facingAngle);
-  const eyeX = boss.radius - 17;
-  for (const eyeY of [-13, 13]) {
+  // Small crown twigs sticking out of foliage
+  ctx.strokeStyle = '#78350f';
+  ctx.lineWidth = 2.4;
+  ctx.lineCap = 'round';
+  for (const [bx, by, tx, ty] of [[-12, -r * 0.65, -22, -r * 1.05], [14, -r * 0.62, 26, -r * 1.02]]) {
     ctx.beginPath();
-    ctx.ellipse(eyeX, eyeY, 8, 10, 0, 0, Math.PI * 2);
-    ctx.fillStyle = '#f8fafc';
-    ctx.fill();
-    ctx.strokeStyle = '#064e3b';
-    ctx.lineWidth = 2.5;
+    ctx.moveTo(bx, by);
+    ctx.lineTo(tx, ty);
     ctx.stroke();
+    drawLeaf(ctx, tx, ty, 11, 3.6, tx < 0 ? -2.2 : -0.8, '#84cc16');
+  }
 
+  // Overlapping leaf rosette layers
+  const leafPalette = ['#15803d', '#16a34a', '#22c55e', '#4ade80', '#65a30d', '#84cc16'];
+  const rings = [
+    { rad: r * 0.72, count: 16, len: 18, wid: 6.5 },
+    { rad: r * 0.48, count: 12, len: 16, wid: 6.0 },
+    { rad: r * 0.24, count: 8, len: 14, wid: 5.5 }
+  ];
+  rings.forEach((ring, ri) => {
+    for (let i = 0; i < ring.count; i++) {
+      const a = (Math.PI * 2 * i) / ring.count + ri * 0.35;
+      const lx = Math.cos(a) * ring.rad;
+      const ly = Math.sin(a) * ring.rad - 2;
+      const fill = hit ? '#bbf7d0' : leafPalette[(i + ri * 2) % leafPalette.length];
+      drawLeaf(ctx, lx, ly, ring.len, ring.wid, a, fill);
+    }
+  });
+
+  // 5. Floating Golden Forest Spores
+  for (let i = 0; i < 10; i++) {
+    const a = (Math.PI * 2 * i) / 10 + now / 1800;
+    const dist = r * (0.98 + (i % 3) * 0.24) + Math.sin(now / 320 + i) * 4;
     ctx.beginPath();
-    ctx.ellipse(eyeX + 3, eyeY, 3.8, 5, 0, 0, Math.PI * 2);
-    ctx.fillStyle = '#eab308';
+    ctx.arc(Math.cos(a) * dist, Math.sin(a) * dist - 4, i % 2 === 0 ? 2.2 : 1.5, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(254, 240, 138, 0.85)';
     ctx.fill();
   }
+
   ctx.restore();
 }
+
 function drawBrambleCageNet(ctx, boss, cg, now) {
   const rem = Math.max(0, (cg.durationMs - (now - cg.startTime)) / 1000);
   const r = cg.radius || 36;
@@ -258,6 +348,7 @@ export function drawDruidBoss(ctx, boss, now) {
     }
     ctx.restore();
   }
+
   for (const ln of boss.lines) {
     const ratio = Math.min(1, (now - ln.startTime) / ln.delayMs);
     ctx.save();
@@ -301,20 +392,17 @@ export function drawDruidBoss(ctx, boss, now) {
     ctx.fillStyle = '#fca5a5';
     ctx.font = '800 15px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(`PRISON BLAST IN ${rem.toFixed(1)}s`, boss.x, boss.y - boss.radius - 42);
+    ctx.fillText(`PRISON BLAST IN ${rem.toFixed(1)}s`, boss.x, boss.y - boss.radius - 46);
     ctx.restore();
   }
 
-  drawDruidCape(ctx, boss, now);
-  drawDruidHorns(ctx, boss);
-  const drawTarget = boss.hitUntil > now ? { ...boss, color: '#86efac' } : boss;
-  drawDruidTwoEyeBody(ctx, drawTarget, Math.min(1, (now - boss.lastLineTime) / (boss.upgrades.lineCooldownMs || 10000)));
+  const cdRatio = Math.min(1, (now - boss.lastLineTime) / (boss.upgrades.lineCooldownMs || 10000));
+  drawDruidSpiritBody(ctx, boss, cdRatio, now);
 
-  // Aligned HP bar + centered HP label
   const hpBarW = 116;
   const hpBarH = 14;
   const barX = boss.x - hpBarW / 2;
-  const barY = boss.y - boss.radius - 28;
+  const barY = boss.y - boss.radius - 32;
   const hpRatio = Math.max(0, boss.hp / boss.maxHp);
 
   ctx.save();
@@ -340,11 +428,11 @@ export function drawDruidBoss(ctx, boss, now) {
   if (boss.cage && boss.cage.hp > 0) {
     ctx.fillStyle = '#a3e635';
     ctx.font = '800 12px system-ui, sans-serif';
-    ctx.fillText('CHANNELING CAGE', boss.x, boss.y + boss.radius + 16);
+    ctx.fillText('CHANNELING CAGE', boss.x, boss.y + boss.radius + 26);
   } else if (boss.immuneUntil > now) {
     ctx.fillStyle = '#38bdf8';
     ctx.font = '800 13px system-ui, sans-serif';
-    ctx.fillText('IMMUNE (2x FIRE)', boss.x, boss.y + boss.radius + 18);
+    ctx.fillText('IMMUNE (2x FIRE)', boss.x, boss.y + boss.radius + 26);
   }
 
   boss.seeds.forEach((_, idx) => {
@@ -359,9 +447,7 @@ export function drawDruidBoss(ctx, boss, now) {
   });
   ctx.restore();
 
-  if (boss.cage && boss.cage.hp > 0) {
-    drawBrambleCageNet(ctx, boss, boss.cage, now);
-  }
+  if (boss.cage && boss.cage.hp > 0) drawBrambleCageNet(ctx, boss, boss.cage, now);
 
   for (const bp of boss.bossProjectiles) {
     ctx.save();
