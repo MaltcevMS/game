@@ -79,21 +79,29 @@ export function spawnDamagingRoots(boss, target, now) {
 }
 
 export function spawnThornLine(boss, target, now) {
-  const vel = boss.upgrades.predictLine ? estimatePlayerVelocity(target) : { vx: 0, vy: 0 };
-  const angle = Math.atan2(target.y + vel.vy - boss.y, target.x + vel.vx - boss.x);
-  boss.facingAngle = angle;
-  boss.lines.push({
-    id: `line:${now}:${Math.random().toString(36).slice(2, 6)}`,
-    x1: boss.x + Math.cos(angle) * (boss.radius + 6),
-    y1: boss.y + Math.sin(angle) * (boss.radius + 6),
-    x2: boss.x + Math.cos(angle) * 560,
-    y2: boss.y + Math.sin(angle) * 560,
-    angle,
-    startTime: now,
-    delayMs: 1000,
-    fired: false,
-    expiresAt: now + 1240
-  });
+  const upg = boss.upgrades;
+  const vel = upg.predictLine ? estimatePlayerVelocity(target) : { vx: 0, vy: 0 };
+  const baseAngle = Math.atan2(target.y + vel.vy - boss.y, target.x + vel.vx - boss.x);
+  boss.facingAngle = baseAngle;
+
+  const count = upg.lineCount || 1;
+  const spread = 0.28;
+  for (let i = 0; i < count; i++) {
+    const offset = (i - (count - 1) / 2) * spread;
+    const angle = baseAngle + offset;
+    boss.lines.push({
+      id: `line:${now}:${i}:${Math.random().toString(36).slice(2, 6)}`,
+      x1: boss.x + Math.cos(angle) * (boss.radius + 6),
+      y1: boss.y + Math.sin(angle) * (boss.radius + 6),
+      x2: boss.x + Math.cos(angle) * 560,
+      y2: boss.y + Math.sin(angle) * 560,
+      angle,
+      startTime: now,
+      delayMs: 1000,
+      fired: false,
+      expiresAt: now + 1240
+    });
+  }
 }
 
 export function triggerPrisonUltimate(boss, players, now) {

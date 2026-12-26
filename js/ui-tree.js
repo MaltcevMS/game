@@ -26,28 +26,30 @@ export function renderDruidSkills() {
   if (!dom.druidSkillList) return;
   dom.druidSkillList.replaceChildren();
   const sel = draftDruidNodes;
-  const rootDelay = (0.7 - (sel.has('root_delay') ? 0.1 : 0)).toFixed(1);
-  const rootCd = Math.max(0.3, 2.0 - (sel.has('root_cd_1') ? 0.5 : 0) - (sel.has('root_cd_2') ? 1.0 : 0)).toFixed(1);
-  const rootCount = 1 + (sel.has('root_count_1') ? 1 : 0) + (sel.has('root_count_2') ? 2 : 0);
+  const thornDelay = (0.7 - (sel.has('root_delay') ? 0.1 : 0)).toFixed(1);
+  const thornCd = Math.max(0.3, 2.0 - (sel.has('root_cd_1') ? 0.5 : 0) - (sel.has('root_cd_2') ? 1.0 : 0) - (sel.has('root_cd_bot') ? 0.5 : 0)).toFixed(1);
+  const thornCount = 1 + (sel.has('root_count_1') ? 1 : 0) + (sel.has('root_count_2') ? 2 : 0);
+  const rootsCount = 1 + (sel.has('line_count_top') ? 1 : 0) + (sel.has('line_count_mid') ? 1 : 0);
+  const rootsCd = Math.max(3.0, 10.0 - (sel.has('line_cd_mid_1') ? 1.0 : 0) - (sel.has('line_cd_mid_2') ? 2.0 : 0) - (sel.has('line_cd_bot') ? 1.0 : 0)).toFixed(1);
   const targetText = sel.has('ai_weakest') ? 'weakest player' : 'closest player';
 
   const items = [
     {
-      name: 'Damaging Roots' + (rootCount > 1 ? ' (x' + rootCount + ')' : ''),
-      badge: 'Earth • CD ' + rootCd + 's',
-      upgraded: sel.has('root_delay') || sel.has('root_cd_1') || sel.has('root_count_1') || sel.has('root_count_2') || sel.has('aim_root') || sel.has('ai_weakest'),
-      desc: 'Spawns ' + rootCount + ' Earth AoE' + (rootCount > 1 ? 's' : '') + ' (' + (sel.has('aim_root') ? 'leads moving' : 'at') + ' ' + targetText + '). Delay ' + rootDelay + 's, then pulses every 0.5s for 1.5s (1 dmg/pulse).'
+      name: 'Thorn' + (thornCount > 1 ? ' (x' + thornCount + ')' : ''),
+      badge: 'Earth • CD ' + thornCd + 's',
+      upgraded: sel.has('root_delay') || sel.has('root_cd_1') || sel.has('root_cd_2') || sel.has('root_cd_bot') || sel.has('root_count_1') || sel.has('root_count_2') || sel.has('aim_root') || sel.has('ai_weakest'),
+      desc: 'Spawns ' + thornCount + ' Earth AoE' + (thornCount > 1 ? 's' : '') + ' (' + (sel.has('aim_root') ? 'leads moving' : 'at') + ' ' + targetText + '). Delay ' + thornDelay + 's, then pulses every 0.5s for 1.5s (1 dmg/pulse).'
     },
     {
-      name: 'Thorn Line',
-      badge: 'Earth • CD 10.0s',
-      upgraded: sel.has('aim_line') || sel.has('ai_weakest'),
-      desc: 'Narrow line (' + (sel.has('aim_line') ? 'predicts' : 'aims at') + ' ' + targetText + ') that strikes in 1.0s for 2 dmg and 1.2s stun.'
+      name: 'Roots' + (rootsCount > 1 ? ' (x' + rootsCount + ')' : ''),
+      badge: 'Earth • CD ' + rootsCd + 's',
+      upgraded: sel.has('aim_line') || sel.has('ai_weakest') || rootsCount > 1 || rootsCd !== '10.0',
+      desc: 'Fires ' + rootsCount + ' narrow line' + (rootsCount > 1 ? 's' : '') + ' (' + (sel.has('aim_line') ? 'predicts' : 'aims at') + ' ' + targetText + ') that strikes in 1.0s for 2 dmg and 1.2s stun.'
     }
   ];
-  if (sel.has('skill_seed')) items.push({ name: 'Rejuvenation Seed', badge: 'Nature • CD 12.0s', upgraded: true, desc: 'Plants a seed on the Druid that heals 10 HP after 2.0s.' });
-  if (sel.has('elem_bark')) items.push({ name: 'Elemental Bark', badge: 'Passive', upgraded: true, desc: 'Immune to Water & Earth damage; takes 2x Fire damage.' });
-  if (sel.has('ai_evade')) items.push({ name: 'Nature’s Reflexes', badge: 'Passive', upgraded: true, desc: 'Boss sidesteps, advances, or retreats to dodge spells.' });
+  if (sel.has('skill_seed')) items.push({ name: 'Heal Seed', badge: 'Nature • CD 12.0s', upgraded: true, desc: 'Plants a seed on the Druid that heals 10 HP after 2.0s.' });
+  if (sel.has('elem_bark')) items.push({ name: 'Fire Weakness', badge: 'Passive', upgraded: true, desc: 'Immune to Water & Earth damage; takes 2x Fire damage.' });
+  if (sel.has('ai_evade')) items.push({ name: 'Dodge', badge: 'Passive', upgraded: true, desc: 'Boss sidesteps, advances, or retreats to dodge spells.' });
   for (const id of ['ult_prison', 'ult_shockwave', 'ult_bullet_hell', 'ult_cage']) {
     const node = sel.has(id) ? DRUID_NODE_MAP.get(id) : null;
     if (node) items.push({ name: node.title, badge: 'ULTIMATE', upgraded: true, desc: node.desc });
@@ -70,9 +72,9 @@ function drawTreeCanvas(canvas) {
   const c = canvas.getContext('2d');
   c.clearRect(0, 0, canvas.width, canvas.height);
 
-  const scale = Math.min(canvas.width / 680, canvas.height / 365) * treeView.zoom;
-  const ox = (canvas.width - 680 * scale) / 2 + treeView.panX;
-  const oy = (canvas.height - 365 * scale) / 2 + treeView.panY;
+  const scale = Math.min(canvas.width / 840, canvas.height / 470) * treeView.zoom;
+  const ox = (canvas.width - 840 * scale) / 2 + treeView.panX;
+  const oy = (canvas.height - 470 * scale) / 2 + treeView.panY;
 
   c.save();
   c.translate(ox, oy);
@@ -124,9 +126,9 @@ export function renderDruidTree() {
     const syncZoom = () => { const b = bar.querySelector('[data-zoom]'); if (b) b.textContent = Math.round(treeView.zoom * 100) + '%'; };
     const hitNode = (e) => {
       const r = canvas.getBoundingClientRect();
-      const scale = Math.min(canvas.width / 680, canvas.height / 365) * treeView.zoom;
-      const wx = ((e.clientX - r.left) - ((canvas.width - 680 * scale) / 2 + treeView.panX)) / scale;
-      const wy = ((e.clientY - r.top) - ((canvas.height - 365 * scale) / 2 + treeView.panY)) / scale;
+      const scale = Math.min(canvas.width / 840, canvas.height / 470) * treeView.zoom;
+      const wx = ((e.clientX - r.left) - ((canvas.width - 840 * scale) / 2 + treeView.panX)) / scale;
+      const wy = ((e.clientY - r.top) - ((canvas.height - 470 * scale) / 2 + treeView.panY)) / scale;
       return DRUID_TREE_NODES.find((n) => Math.hypot(wx - n.x, wy - n.y) <= n.r + 4) || null;
     };
 

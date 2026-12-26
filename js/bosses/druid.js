@@ -120,7 +120,7 @@ export function updateDruidBoss(boss, players, arenaBounds, dt, now) {
     boss.lastRootTime = now;
     spawnDamagingRoots(boss, target, now);
   }
-  if (target && now - boss.lastLineTime >= 10000) {
+  if (target && now - boss.lastLineTime >= upg.lineCooldownMs) {
     boss.lastLineTime = now;
     spawnThornLine(boss, target, now);
   }
