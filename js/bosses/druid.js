@@ -34,6 +34,8 @@ export function createDruidBoss(x, y) {
     lastShockwaveTime: now - 10000,
     lastCageTime: now - 10000,
     lastBulletHellTick: now,
+    burstUntil: 0,
+    burstTargetId: null,
     roots: [],
     lines: [],
     seeds: [],
@@ -60,6 +62,8 @@ export function resetDruidBoss(boss, x, y, now = performance.now()) {
   boss.lastShockwaveTime = now - 10000;
   boss.lastCageTime = now - 10000;
   boss.lastBulletHellTick = now;
+  boss.burstUntil = 0;
+  boss.burstTargetId = null;
   boss.roots = [];
   boss.lines = [];
   boss.seeds = [];
@@ -96,22 +100,22 @@ export function onDruidProjectileHit(boss, proj, now, amount = 1) {
   boss.hitUntil = now + 140;
   return { blocked: false, dealt: amount };
 }
-
 export function triggerDruidPlayerSkill(boss, skillId, aimX, aimY, players, now = performance.now()) {
   if (!boss || boss.hp <= 0) return false;
+  if (boss.cage && boss.cage.hp > 0) return false;
   const upg = boss.upgrades;
   const cursorTarget = { x: aimX, y: aimY, estVx: 0, estVy: 0 };
 
   if (skillId === 'thorn') {
     if (now - boss.lastRootTime < upg.rootCooldownMs) return false;
     boss.lastRootTime = now;
-    spawnDamagingRoots(boss, cursorTarget, now);
+    spawnDamagingRoots(boss, cursorTarget, now, players, false);
     return true;
   }
   if (skillId === 'roots') {
     if (now - boss.lastLineTime < upg.lineCooldownMs) return false;
     boss.lastLineTime = now;
-    spawnThornLine(boss, cursorTarget, now);
+    spawnThornLine(boss, cursorTarget, now, players, false);
     return true;
   }
   if (skillId === 'seed') {
@@ -176,14 +180,28 @@ export function updateDruidBoss(boss, players, arenaBounds, dt, now) {
   } else if (!isControlled) {
     updateEvasionMovement(boss, players, arenaBounds, dt, now);
 
-    if (target && now - boss.lastRootTime >= upg.rootCooldownMs) {
-      boss.lastRootTime = now;
-      spawnDamagingRoots(boss, target, now);
-    }
-    if (target && now - boss.lastLineTime >= upg.lineCooldownMs) {
+    const lineRemainingMs = Math.max(0, upg.lineCooldownMs - (now - boss.lastLineTime));
+    const rootReady = now - boss.lastRootTime >= upg.rootCooldownMs;
+    const lineReady = lineRemainingMs === 0;
+    const holdThornForCombo = rootReady && !lineReady && lineRemainingMs <= 1200;
+
+    if (target && lineReady) {
       boss.lastLineTime = now;
-      spawnThornLine(boss, target, now);
+      const isBurst = rootReady || Math.random() < 0.55;
+      if (isBurst) {
+        boss.burstTargetId = target.id;
+        boss.burstUntil = now + 2600;
+      }
+      spawnThornLine(boss, target, now, players, isBurst);
     }
+
+    if (target && rootReady && !holdThornForCombo) {
+      boss.lastRootTime = now;
+      const isBurst = now <= (boss.burstUntil || 0);
+      const focusTarget = (isBurst && players.get(boss.burstTargetId)) || target;
+      spawnDamagingRoots(boss, focusTarget, now, players, isBurst);
+    }
+
     if (upg.hasSeedSpell && boss.hp < boss.maxHp && now - boss.lastSeedTime >= 12000) {
       boss.lastSeedTime = now;
       boss.seeds.push({ id: `seed:${now}`, startTime: now, durationMs: 2000 });
@@ -202,7 +220,7 @@ export function updateDruidBoss(boss, players, arenaBounds, dt, now) {
     }
   }
 
-  if (upg.hasUltBulletHell && boss.hp <= boss.maxHp * 0.3 && now - boss.lastBulletHellTick >= 1000) {
+  if (!isChannelingCage && upg.hasUltBulletHell && boss.hp <= boss.maxHp * 0.3 && now - boss.lastBulletHellTick >= 1000) {
     boss.lastBulletHellTick = now;
     const baseAngle = Math.random() * Math.PI * 2;
     for (let i = 0; i < 6; i++) {

@@ -115,7 +115,7 @@ export function selectTargetPlayer(boss, players, now) {
   return findClosestPlayer(new Map(alive.map((p) => [p.id, p])), boss.x, boss.y);
 }
 
-export function spawnDamagingRoots(boss, target, now, players = null) {
+export function spawnDamagingRoots(boss, target, now, players = null, singleTargetBurst = false) {
   const upg = boss.upgrades;
   const delaySec = upg.rootDelayMs / 1000;
   const minSpacing = ROOT_RADIUS * 2 + 6;
@@ -130,24 +130,25 @@ export function spawnDamagingRoots(boss, target, now, players = null) {
   const primaryPos = getPredictedPos(target);
   placed.push(primaryPos);
 
-  // 2. Spread extra Thorns across other living players first so all players get pressured
-  const otherPlayers = players
-    ? Array.from(players.values()).filter((p) => p.id !== target.id && !(p.deadUntil > now) && p.x > -1000)
-    : [];
-
-  for (const other of otherPlayers) {
-    if (placed.length >= upg.rootCount) break;
-    const pos = getPredictedPos(other);
-    if (placed.every((pt) => Math.hypot(pos.x - pt.x, pos.y - pt.y) >= minSpacing * 0.85)) {
-      placed.push(pos);
+  // 2. Unless bursting one target, spread extra Thorns across other living players first
+  if (!singleTargetBurst && players) {
+    const otherPlayers = Array.from(players.values()).filter(
+      (p) => p.id !== target.id && !(p.deadUntil > now) && p.x > -1000
+    );
+    for (const other of otherPlayers) {
+      if (placed.length >= upg.rootCount) break;
+      const pos = getPredictedPos(other);
+      if (placed.every((pt) => Math.hypot(pos.x - pt.x, pos.y - pt.y) >= minSpacing * 0.85)) {
+        placed.push(pos);
+      }
     }
   }
 
-  // 3. Surround the primary target evenly with any remaining Thorns
+  // 3. Surround the primary target evenly with all remaining Thorns (tighter ring during a burst)
   const remaining = upg.rootCount - placed.length;
   if (remaining > 0) {
     const baseAngle = Math.random() * Math.PI * 2;
-    const surroundRadius = ROOT_RADIUS * 2.15;
+    const surroundRadius = singleTargetBurst ? ROOT_RADIUS * 1.85 : ROOT_RADIUS * 2.15;
     for (let i = 0; i < remaining; i++) {
       const a = baseAngle + (Math.PI * 2 * i) / remaining;
       placed.push({
@@ -171,7 +172,7 @@ export function spawnDamagingRoots(boss, target, now, players = null) {
   }
 }
 
-export function spawnThornLine(boss, target, now, players = null) {
+export function spawnThornLine(boss, target, now, players = null, singleTargetBurst = false) {
   const upg = boss.upgrades;
   const count = upg.lineCount || 1;
   const angles = [];
@@ -186,25 +187,27 @@ export function spawnThornLine(boss, target, now, players = null) {
   boss.facingAngle = baseAngle;
   angles.push(baseAngle);
 
-  // 2. Aim extra Roots lines at other living players if multiple players exist
-  const otherPlayers = players
-    ? Array.from(players.values()).filter((p) => p.id !== target.id && !(p.deadUntil > now) && p.x > -1000)
-    : [];
-
-  for (const other of otherPlayers) {
-    if (angles.length >= count) break;
-    const a = getAimAngle(other);
-    if (angles.every((existing) => Math.abs(Math.atan2(Math.sin(a - existing), Math.cos(a - existing))) >= 0.16)) {
-      angles.push(a);
+  // 2. Unless bursting one target, aim extra Roots lines at other living players
+  if (!singleTargetBurst && players) {
+    const otherPlayers = Array.from(players.values()).filter(
+      (p) => p.id !== target.id && !(p.deadUntil > now) && p.x > -1000
+    );
+    for (const other of otherPlayers) {
+      if (angles.length >= count) break;
+      const a = getAimAngle(other);
+      if (angles.every((existing) => Math.abs(Math.atan2(Math.sin(a - existing), Math.cos(a - existing))) >= 0.16)) {
+        angles.push(a);
+      }
     }
   }
 
-  // 3. Flanking spread around primary target for any remaining lines (trapping escape paths)
+  // 3. Flanking spread around primary target for remaining lines (tighter pincer during a burst)
+  const spreadStep = singleTargetBurst ? 0.28 : 0.42;
   let flankIdx = 1;
   while (angles.length < count) {
     const side = flankIdx % 2 === 1 ? 1 : -1;
     const tier = Math.ceil(flankIdx / 2);
-    angles.push(baseAngle + side * tier * 0.42);
+    angles.push(baseAngle + side * tier * spreadStep);
     flankIdx++;
   }
 
