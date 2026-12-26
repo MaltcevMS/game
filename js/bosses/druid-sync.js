@@ -4,12 +4,13 @@ import { computeDruidUpgrades } from './druid-tree.js';
 
 export function serializeDruidBoss(boss, now = performance.now()) {
   return {
-    controllerId: boss.controllerId || null,
+    controllerId: boss.playerControllerId || boss.controllerId || null,
     x: boss.x,
     y: boss.y,
     facingAngle: boss.facingAngle,
     hp: boss.hp,
     immuneFor: Math.max(0, (boss.immuneUntil || 0) - now),
+    castingThornFor: boss.pendingThornCast ? Math.max(0, boss.pendingThornCast.executeAt - now) : 0,
     rootCdRem: Math.max(0, boss.upgrades.rootCooldownMs - (now - boss.lastRootTime)),
     lineCdRem: Math.max(0, boss.upgrades.lineCooldownMs - (now - boss.lastLineTime)),
     seedCdRem: Math.max(0, 12000 - (now - boss.lastSeedTime)),
@@ -38,11 +39,10 @@ export function serializeDruidBoss(boss, now = performance.now()) {
       chargeMs: boss.shockwave.chargeMs,
       radius: boss.shockwave.radius
     } : null,
-    cage: boss.cage ? { ...boss.cage, elapsed: now - boss.cage.startTime } : null,
+    cage: boss.cage && boss.cage.hp > 0 ? { ...boss.cage, elapsed: now - boss.cage.startTime } : null,
     bossProjectiles: boss.bossProjectiles.map((p) => ({ ...p }))
   };
 }
-
 export function syncDruidBoss(boss, data, now = performance.now()) {
   if (!data || !Number.isFinite(data.x) || !Number.isFinite(data.y)) return;
   boss.controllerId = typeof data.controllerId === 'string' ? data.controllerId : null;
@@ -53,6 +53,9 @@ export function syncDruidBoss(boss, data, now = performance.now()) {
   }
   if (Number.isFinite(data.hp)) boss.hp = data.hp;
   boss.immuneUntil = data.immuneFor > 0 ? now + data.immuneFor : 0;
+  boss.pendingThornCast = data.castingThornFor > 0
+    ? { startTime: now - (300 - data.castingThornFor), executeAt: now + data.castingThornFor }
+    : null;
   if (Array.isArray(data.selectedIds)) boss.upgrades = computeDruidUpgrades(data.selectedIds);
 
   if (Number.isFinite(data.rootCdRem)) boss.lastRootTime = now - (boss.upgrades.rootCooldownMs - data.rootCdRem);
@@ -74,7 +77,7 @@ export function syncDruidBoss(boss, data, now = performance.now()) {
   }
   boss.prison = data.prison ? { ...data.prison, startTime: now - (data.prison.elapsed || 0) } : null;
   boss.shockwave = data.shockwave ? { ...data.shockwave, startTime: now - (data.shockwave.elapsed || 0) } : null;
-  boss.cage = data.cage ? { ...data.cage, startTime: now - (data.cage.elapsed || 0) } : null;
+  boss.cage = data.cage && data.cage.hp > 0 ? { ...data.cage, startTime: now - (data.cage.elapsed || 0) } : null;
   if (Array.isArray(data.bossProjectiles)) boss.bossProjectiles = data.bossProjectiles.map((p) => ({ ...p }));
 
   stepDruidClientVisuals(boss, 0, now);
@@ -108,6 +111,7 @@ export function stepDruidClientVisuals(boss, dt, now) {
   }
 
   if (boss.cage && boss.cage.targetId === state.myId && boss.cage.hp > 0) {
+    local._cagedByDruid = true;
     local.x = boss.cage.x;
     local.y = boss.cage.y;
     local.petrifiedUntil = Math.max(local.petrifiedUntil || 0, now + 200);
@@ -116,5 +120,8 @@ export function stepDruidClientVisuals(boss, dt, now) {
     state.isAimingWall = false;
     state.isChargingCircle = false;
     state.isShielding = false;
+  } else if (local._cagedByDruid) {
+    local._cagedByDruid = false;
+    local.petrifiedUntil = 0;
   }
 }

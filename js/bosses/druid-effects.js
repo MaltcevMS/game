@@ -19,7 +19,7 @@ function damagePlayer(player, amount, now, stunMs = 0) {
 
 export function updateDruidActiveEffects(boss, players, bounds, dt, now) {
   destroyPlayerWallsByDruidSpells(boss, now);
-  // Damaging Roots (1 dmg each 0.5s for 1.5s; max 1 hit per pulse across overlapping areas)
+
   for (let i = boss.roots.length - 1; i >= 0; i--) {
     const r = boss.roots[i];
     if (now >= r.expiresAt) { boss.roots.splice(i, 1); continue; }
@@ -36,7 +36,6 @@ export function updateDruidActiveEffects(boss, players, bounds, dt, now) {
     }
   }
 
-  // Narrow Thorn Line (2 dmg + 1.2s stun at 1.0s)
   for (let i = boss.lines.length - 1; i >= 0; i--) {
     const ln = boss.lines[i];
     if (!ln.fired && now - ln.startTime >= ln.delayMs) {
@@ -50,7 +49,6 @@ export function updateDruidActiveEffects(boss, players, bounds, dt, now) {
     if (now >= ln.expiresAt) boss.lines.splice(i, 1);
   }
 
-  // Healing Seeds (+10 HP after 2.0s)
   for (let i = boss.seeds.length - 1; i >= 0; i--) {
     const s = boss.seeds[i];
     if (now - s.startTime >= s.durationMs) {
@@ -59,7 +57,6 @@ export function updateDruidActiveEffects(boss, players, bounds, dt, now) {
     }
   }
 
-  // Shockwave Ultimate (1.5s charge -> push + 2s stun)
   if (boss.shockwave && now - boss.shockwave.startTime >= boss.shockwave.chargeMs) {
     const sw = boss.shockwave;
     boss.shockwave = null;
@@ -77,8 +74,6 @@ export function updateDruidActiveEffects(boss, players, bounds, dt, now) {
       }
     }
   }
-
-  // Stone Wall Prison Ultimate (5s timer -> 50 deadly dmg inside)
   if (boss.prison) {
     const pr = boss.prison;
     for (const p of players.values()) {
@@ -105,13 +100,14 @@ export function updateDruidActiveEffects(boss, players, bounds, dt, now) {
     }
   }
 
-  // Bramble Cage Ultimate (4s lock -> 50 deadly dmg if not broken in 7 hits)
-  if (boss.cage) {
+  if (boss.cage && boss.cage.hp > 0) {
     const cg = boss.cage;
     const captive = players.get(cg.targetId);
     if (!captive || captive.deadUntil > now) {
+      if (captive) { captive.petrifiedUntil = 0; captive._cagedByDruid = false; }
       boss.cage = null;
     } else {
+      captive._cagedByDruid = true;
       captive.x = cg.x;
       captive.y = cg.y;
       captive.petrifiedUntil = Math.max(captive.petrifiedUntil || 0, now + 150);
@@ -125,13 +121,21 @@ export function updateDruidActiveEffects(boss, players, bounds, dt, now) {
         state.isShielding = false;
       }
       if (now - cg.startTime >= cg.durationMs) {
+        captive.petrifiedUntil = 0;
+        captive._cagedByDruid = false;
         damagePlayer(captive, 50, now);
         boss.cage = null;
       }
     }
+  } else {
+    for (const p of players.values()) {
+      if (p._cagedByDruid) {
+        p._cagedByDruid = false;
+        p.petrifiedUntil = 0;
+      }
+    }
   }
 
-  // Bullet Hell Projectiles
   for (let i = boss.bossProjectiles.length - 1; i >= 0; i--) {
     const bp = boss.bossProjectiles[i];
     bp.x += bp.vx * dt;

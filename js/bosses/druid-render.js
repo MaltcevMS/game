@@ -114,9 +114,9 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
     ctx.scale(side, 1);
 
     ctx.beginPath();
-    ctx.moveTo(r * 0.44, -r * 0.12);
-    ctx.bezierCurveTo(r * 1.12, -r * 0.28, r * 1.38, -r * 0.88, r * 0.92, -r * 1.48);
-    ctx.bezierCurveTo(r * 1.12, -r * 0.92, r * 0.92, -r * 0.46, r * 0.38, -r * 0.32);
+    ctx.moveTo(r * 0.22, -r * 0.48);
+    ctx.bezierCurveTo(r * 0.48, -r * 1.08, r * 1.08, -r * 0.98, r * 1.52, -r * 0.42);
+    ctx.bezierCurveTo(r * 1.06, -r * 0.78, r * 0.54, -r * 0.82, r * 0.34, -r * 0.42);
     ctx.closePath();
     ctx.fillStyle = '#78350f';
     ctx.fill();
@@ -125,15 +125,15 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
     ctx.stroke();
 
     const tines = [
-      { bx: r * 0.82, by: -r * 0.48, tx: r * 0.58, ty: -r * 0.96 },
-      { bx: r * 0.98, by: -r * 0.82, tx: r * 0.72, ty: -r * 1.26 },
-      { bx: r * 1.04, by: -r * 0.65, tx: r * 1.32, ty: -r * 0.92 }
+      { bx: r * 0.52, by: -r * 0.78, tx: r * 0.58, ty: -r * 1.24 },
+      { bx: r * 0.88, by: -r * 0.84, tx: r * 1.08, ty: -r * 1.26 },
+      { bx: r * 1.18, by: -r * 0.72, tx: r * 1.48, ty: -r * 0.94 }
     ];
     for (const t of tines) {
       ctx.beginPath();
       ctx.moveTo(t.bx - 3, t.by);
-      ctx.quadraticCurveTo((t.bx + t.tx) * 0.5 - 4, (t.by + t.ty) * 0.5, t.tx, t.ty);
-      ctx.quadraticCurveTo((t.bx + t.tx) * 0.5 + 3, (t.by + t.ty) * 0.5, t.bx + 3, t.by + 4);
+      ctx.quadraticCurveTo((t.bx + t.tx) * 0.5 - 3, (t.by + t.ty) * 0.5, t.tx, t.ty);
+      ctx.quadraticCurveTo((t.bx + t.tx) * 0.5 + 3, (t.by + t.ty) * 0.5, t.bx + 4, t.by + 3);
       ctx.closePath();
       ctx.fillStyle = '#92400e';
       ctx.fill();
@@ -144,13 +144,13 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
 
     ctx.fillStyle = '#84cc16';
     ctx.beginPath();
-    ctx.arc(r * 0.88, -r * 0.48, 5.5, 0, Math.PI * 2);
-    ctx.arc(r * 1.04, -r * 0.92, 4.5, 0, Math.PI * 2);
+    ctx.arc(r * 0.54, -r * 0.76, 5.2, 0, Math.PI * 2);
+    ctx.arc(r * 1.02, -r * 0.78, 4.4, 0, Math.PI * 2);
     ctx.fill();
 
-    drawLeaf(ctx, r * 1.16, -r * 0.78, 13, 4, 0.2, '#4ade80');
-    drawLeaf(ctx, r * 0.68, -r * 1.08, 12, 3.8, -2.1, '#84cc16');
-    drawLeaf(ctx, r * 0.88, -r * 0.28, 11, 3.5, 1.3, '#22c55e');
+    drawLeaf(ctx, r * 0.72, -r * 0.86, 13, 4, -0.55, '#4ade80');
+    drawLeaf(ctx, r * 1.24, -r * 0.66, 12, 3.8, -0.15, '#84cc16');
+    drawLeaf(ctx, r * 0.36, -r * 0.68, 11, 3.5, -1.15, '#22c55e');
 
     ctx.restore();
   }
@@ -419,7 +419,6 @@ export function drawDruidBoss(ctx, boss, now) {
     ctx.fillText('PRISON BLAST IN ' + rem.toFixed(1) + 's', boss.x, boss.y - boss.radius - 46);
     ctx.restore();
   }
-
   if (boss.pendingThornCast) {
     const t = Math.min(1, (now - boss.pendingThornCast.startTime) / 300);
     ctx.save();
