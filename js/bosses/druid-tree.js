@@ -44,7 +44,8 @@ export const DRUID_TREE_NODES = [
   { id: 'skill_seed', tier: 2, x: 355, y: 385, r: 27, shortLabel: 'Heal\nSeed', parents: ['aim_line'], title: 'Spell: Heal Seed', desc: 'Unlocks a 3rd spell: plants a seed onto the Druid to heal 10 HP after 2.0s (12s CD).' },
   { id: 'root_cd_bot', tier: 2, x: 495, y: 350, r: 26, shortLabel: '-0.2s\nThorn CD', parents: ['skill_seed'], title: 'Overgrowth Tempo (Bottom)', desc: 'Decrease Thorn cooldown by 0.2s.' },
   { id: 'line_cd_bot', tier: 2, x: 495, y: 425, r: 26, shortLabel: '-1s\nRoots CD', parents: ['skill_seed'], title: 'Creeping Roots (Bottom)', desc: 'Decrease Roots cooldown by 1.0s.' },
-  { id: 'ai_evade', tier: 3, x: 645, y: 425, r: 26, shortLabel: 'Dodge', parents: ['line_cd_bot'], title: 'Nature’s Reflexes', desc: 'Boss avoids spells by moving sideways, backward, or forward.' },
+  { id: 'ai_evade', tier: 3, x: 675, y: 425, r: 26, shortLabel: 'Dodge', parents: ['line_cd_bot'], title: 'Nature’s Reflexes', desc: 'Boss dodges projectiles, exits AoEs, steers around walls, and pushes back toward the arena center so it never gets cornered.' },
+
 
   // Shared Lower-Right Ultimate
   { id: 'ult_prison', tier: 3, isUltimate: true, x: 775, y: 315, r: 28, shortLabel: 'ULT\nPrison', parents: ['line_count_mid', 'ai_evade'], title: 'ULT: Earthen Arena Prison', desc: 'Pulls players in & creates a stone ring (20 hits to break, 1 smaller weak wall takes 5 hits). After 5s, deals 50 deadly damage inside.' }

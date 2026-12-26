@@ -94,7 +94,6 @@ export function trackPlayerVelocities(players, dt) {
     p._prevTrackY = p.y;
   }
 }
-
 function estimatePlayerVelocity(player) {
   if (player.id === state.myId) {
     const hx = Number(state.keys.has('KeyD') || state.keys.has('ArrowRight'))
@@ -115,6 +114,7 @@ export function selectTargetPlayer(boss, players, now) {
   }
   return findClosestPlayer(new Map(alive.map((p) => [p.id, p])), boss.x, boss.y);
 }
+
 export function spawnDamagingRoots(boss, target, now) {
   const upg = boss.upgrades;
   const delaySec = upg.rootDelayMs / 1000;
@@ -145,7 +145,7 @@ export function spawnDamagingRoots(boss, target, now) {
 
   for (let i = 0; i < placed.length; i++) {
     boss.roots.push({
-      id: `root:${now}:${i}:${Math.random().toString(36).slice(2, 6)}`,
+      id: 'root:' + now + ':' + i + ':' + Math.random().toString(36).slice(2, 6),
       x: placed[i].x,
       y: placed[i].y,
       radius: ROOT_RADIUS,
@@ -169,7 +169,7 @@ export function spawnThornLine(boss, target, now) {
     const offset = (i - (count - 1) / 2) * spread;
     const angle = baseAngle + offset;
     boss.lines.push({
-      id: `line:${now}:${i}:${Math.random().toString(36).slice(2, 6)}`,
+      id: 'line:' + now + ':' + i + ':' + Math.random().toString(36).slice(2, 6),
       x1: boss.x + Math.cos(angle) * (boss.radius + 6),
       y1: boss.y + Math.sin(angle) * (boss.radius + 6),
       x2: boss.x + Math.cos(angle) * 560,
@@ -191,7 +191,7 @@ export function triggerPrisonUltimate(boss, players, now) {
     const a = (Math.PI * 2 * i) / count;
     const isWeak = i === weakIndex;
     walls.push({
-      id: `prison-wall-${i}`,
+      id: 'prison-wall-' + i,
       x: boss.x + Math.cos(a) * 175,
       y: boss.y + Math.sin(a) * 175,
       radius: isWeak ? 22 : 32,
@@ -210,7 +210,6 @@ export function triggerPrisonUltimate(boss, players, now) {
   }
   boss.prison = { startTime: now, durationMs: 5000, radius: 175, walls };
 }
-
 export function triggerCageUltimate(boss, target, now) {
   if (!target) return;
   boss.cage = {
@@ -242,7 +241,7 @@ export function processDestructibleHits(boss, now) {
   }
   for (const [aoeId, aoe] of state.aoes) {
     for (const st of structs) {
-      const key = `${aoeId}:${st.id || 'cage'}`;
+      const key = aoeId + ':' + (st.id || 'cage');
       if (!boss.consumedHitIds.has(key) && Math.hypot(aoe.x - st.x, aoe.y - st.y) <= st.radius + aoe.radius) {
         boss.consumedHitIds.add(key);
         hitStruct(st);
@@ -268,7 +267,60 @@ export function updateEvasionMovement(boss, players, bounds, dt, now) {
   let dodgeX = 0;
   let dodgeY = 0;
 
+  const cx = bounds.width / 2;
+  const cy = bounds.height / 2;
+  const toCenterX = cx - boss.x;
+  const toCenterY = cy - boss.y;
+  const centerDist = Math.hypot(toCenterX, toCenterY) || 1;
+  const centerDirX = toCenterX / centerDist;
+  const centerDirY = toCenterY / centerDist;
+
+  const edgeMargin = Math.min(
+    boss.x - boss.radius,
+    bounds.width - boss.radius - boss.x,
+    boss.y - boss.radius,
+    bounds.height - boss.radius - boss.y
+  );
+  const cornerUrgency = edgeMargin < 240 ? Math.pow((240 - Math.max(0, edgeMargin)) / 240, 1.5) * 4.2 : 0.25;
+
   if (boss.upgrades.evadeSpells) {
+    // 1. Exit AoEs immediately or steer around AoEs along path
+    for (const aoe of state.aoes.values()) {
+      if (now - aoe.startTime >= aoe.duration) continue;
+      const dx = boss.x - aoe.x;
+      const dy = boss.y - aoe.y;
+      const dist = Math.hypot(dx, dy);
+      const safeDist = aoe.radius + boss.radius + 36;
+      if (dist < safeDist) {
+        const nx = dist > 1 ? dx / dist : centerDirX;
+        const ny = dist > 1 ? dy / dist : centerDirY;
+        const inside = dist <= aoe.radius + boss.radius;
+        const weight = inside ? 3.4 : 2.1 * (1 - dist / safeDist);
+        dodgeX += nx * weight;
+        dodgeY += ny * weight;
+      }
+    }
+
+    // 2. Avoid Fire Walls & steer around solid Ice/Earth Walls
+    for (const wall of state.walls.values()) {
+      if (now - wall.startTime >= wall.duration) continue;
+      const dx = boss.x - wall.x;
+      const dy = boss.y - wall.y;
+      const dist = Math.hypot(dx, dy);
+      const safeDist = wall.radius + boss.radius + (wall.element === 'fire' ? 42 : 30);
+      if (dist < safeDist && dist > 0.1) {
+        const nx = dx / dist;
+        const ny = dy / dist;
+        const tangentX = -ny;
+        const tangentY = nx;
+        const side = (tangentX * centerDirX + tangentY * centerDirY) >= 0 ? 1 : -1;
+        const weight = (wall.element === 'fire' ? 2.8 : 2.2) * (1 - dist / safeDist);
+        dodgeX += (nx * 0.7 + tangentX * side * 0.8) * weight;
+        dodgeY += (ny * 0.7 + tangentY * side * 0.8) * weight;
+      }
+    }
+
+    // 3. Dodge incoming arc projectiles
     for (const arc of state.arcProjectiles.values()) {
       const dx = boss.x - arc.x;
       const dy = boss.y - arc.y;
@@ -279,15 +331,17 @@ export function updateEvasionMovement(boss, players, bounds, dt, now) {
         const px = -vy / (Math.hypot(vx, vy) || 1);
         const py = vx / (Math.hypot(vx, vy) || 1);
         const side = (dx * px + dy * py) >= 0 ? 1 : -1;
-        dodgeX += (px * side + dx / dist) * 1.6;
-        dodgeY += (py * side + dy / dist) * 1.6;
+        dodgeX += (px * side + dx / dist) * 1.5;
+        dodgeY += (py * side + dy / dist) * 1.5;
       }
     }
+
+    // 4. Sidestep active player beams
     for (const seg of computeBeams(now).segments) {
       if (pointToSegmentDist(boss.x, boss.y, seg.startX, seg.startY, seg.endX, seg.endY) < boss.radius + 55) {
         const side = ((boss.x - seg.startX) * -seg.dy + (boss.y - seg.startY) * seg.dx) >= 0 ? 1 : -1;
-        dodgeX += -seg.dy * side * 2.0;
-        dodgeY += seg.dx * side * 2.0;
+        dodgeX += -seg.dy * side * 1.9;
+        dodgeY += seg.dx * side * 1.9;
       }
     }
   }
@@ -298,9 +352,13 @@ export function updateEvasionMovement(boss, players, bounds, dt, now) {
     const dy = target.y - boss.y;
     const dist = Math.hypot(dx, dy) || 1;
     boss.facingAngle = Math.atan2(dy, dx);
-    if (dist < 220) { dodgeX -= (dx / dist) * 0.8; dodgeY -= (dy / dist) * 0.8; }
+    if (dist < 220 && edgeMargin > 220) { dodgeX -= (dx / dist) * 0.75; dodgeY -= (dy / dist) * 0.75; }
     else if (dist > 440) { dodgeX += (dx / dist) * 0.75; dodgeY += (dy / dist) * 0.75; }
   }
+
+  // 5. Anti-corner return-to-center pull (overrides retreat when near edges/corners)
+  dodgeX += centerDirX * cornerUrgency;
+  dodgeY += centerDirY * cornerUrgency;
 
   const len = Math.hypot(dodgeX, dodgeY);
   if (len > 0.05 && !boss.prison && !boss.shockwave) {
