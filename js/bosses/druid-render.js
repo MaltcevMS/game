@@ -12,7 +12,6 @@ function drawDruidHorns(ctx, boss) {
     ctx.save();
     ctx.scale(1, side);
 
-    // Main curved antler branch
     ctx.beginPath();
     ctx.moveTo(4, r - 8);
     ctx.bezierCurveTo(10, r + 14, -8, r + 26, -24, r + 22);
@@ -25,7 +24,6 @@ function drawDruidHorns(ctx, boss) {
     ctx.lineWidth = 4;
     ctx.stroke();
 
-    // Forward tine
     ctx.beginPath();
     ctx.moveTo(4, r + 6);
     ctx.quadraticCurveTo(18, r + 12, 22, r + 20);
@@ -37,7 +35,6 @@ function drawDruidHorns(ctx, boss) {
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // Glowing nature-amber horn tip
     ctx.beginPath();
     ctx.arc(-24, r + 22, 3.2, 0, Math.PI * 2);
     ctx.fillStyle = '#fef08a';
@@ -49,6 +46,100 @@ function drawDruidHorns(ctx, boss) {
   ctx.restore();
 }
 
+function drawBrambleCageNet(ctx, boss, cg, now) {
+  const rem = Math.max(0, (cg.durationMs - (now - cg.startTime)) / 1000);
+  const r = cg.radius || 36;
+  const hitFlash = cg.hitUntil > now;
+
+  ctx.save();
+
+  // Channeling root tether from Druid to Cage
+  ctx.beginPath();
+  ctx.moveTo(boss.x, boss.y);
+  ctx.lineTo(cg.x, cg.y);
+  ctx.strokeStyle = 'rgba(132, 204, 22, 0.35)';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([8, 6]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Translucent root dome fill
+  ctx.beginPath();
+  ctx.arc(cg.x, cg.y, r, 0, Math.PI * 2);
+  ctx.fillStyle = hitFlash ? 'rgba(254, 240, 138, 0.35)' : 'rgba(22, 101, 52, 0.32)';
+  ctx.fill();
+
+  // Clipped woven root-like net inside the cage circle
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cg.x, cg.y, r, 0, Math.PI * 2);
+  ctx.clip();
+
+  const strands = 5;
+  for (let i = -strands; i <= strands; i++) {
+    const off = (i / strands) * r * 0.92;
+    const wave = Math.sin(now / 180 + i) * 3;
+
+    // Diagonal root strand A
+    ctx.beginPath();
+    ctx.moveTo(cg.x - r + off, cg.y - r);
+    ctx.quadraticCurveTo(cg.x + off + wave, cg.y, cg.x + r + off, cg.y + r);
+    ctx.strokeStyle = hitFlash ? '#fef08a' : '#854d0e';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.strokeStyle = hitFlash ? '#ffffff' : '#a3e635';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Cross-woven root strand B
+    ctx.beginPath();
+    ctx.moveTo(cg.x + r + off, cg.y - r);
+    ctx.quadraticCurveTo(cg.x + off - wave, cg.y, cg.x - r + off, cg.y + r);
+    ctx.strokeStyle = hitFlash ? '#fef08a' : '#713f12';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.strokeStyle = hitFlash ? '#ffffff' : '#84cc16';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Outer thorny root ring & barbs
+  ctx.beginPath();
+  ctx.arc(cg.x, cg.y, r, 0, Math.PI * 2);
+  ctx.strokeStyle = hitFlash ? '#ffffff' : '#65a30d';
+  ctx.lineWidth = 5.5;
+  ctx.stroke();
+
+  const spikes = 10;
+  for (let s = 0; s < spikes; s++) {
+    const a = (Math.PI * 2 * s) / spikes + now / 1200;
+    ctx.beginPath();
+    ctx.moveTo(cg.x + Math.cos(a - 0.14) * r, cg.y + Math.sin(a - 0.14) * r);
+    ctx.lineTo(cg.x + Math.cos(a) * (r + 8), cg.y + Math.sin(a) * (r + 8));
+    ctx.lineTo(cg.x + Math.cos(a + 0.14) * r, cg.y + Math.sin(a + 0.14) * r);
+    ctx.fillStyle = hitFlash ? '#fef08a' : '#a3e635';
+    ctx.fill();
+  }
+
+  // Destructible HP bar & label
+  const barW = 68;
+  const hpRatio = Math.max(0, cg.hp / cg.maxHp);
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(cg.x - barW / 2, cg.y - r - 18, barW, 7);
+  ctx.fillStyle = '#a3e635';
+  ctx.fillRect(cg.x - barW / 2, cg.y - r - 18, barW * hpRatio, 7);
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(cg.x - barW / 2, cg.y - r - 18, barW, 7);
+
+  ctx.fillStyle = '#fef08a';
+  ctx.font = '800 11px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`BREAK NET (${cg.hp}/${cg.maxHp}) • ${rem.toFixed(1)}s`, cg.x, cg.y - r - 23);
+
+  ctx.restore();
+}
 export function drawDruidBoss(ctx, boss, now) {
   if (boss.shockwave) {
     const t = Math.min(1, (now - boss.shockwave.startTime) / boss.shockwave.chargeMs);
@@ -92,6 +183,7 @@ export function drawDruidBoss(ctx, boss, now) {
     }
     ctx.restore();
   }
+
   for (const ln of boss.lines) {
     const ratio = Math.min(1, (now - ln.startTime) / ln.delayMs);
     ctx.save();
@@ -141,7 +233,7 @@ export function drawDruidBoss(ctx, boss, now) {
 
   drawDruidHorns(ctx, boss);
   const drawTarget = boss.hitUntil > now ? { ...boss, color: '#86efac' } : boss;
-  drawBossBody(ctx, drawTarget, '#fef08a', Math.min(1, (now - boss.lastLineTime) / 10000));
+  drawBossBody(ctx, drawTarget, '#fef08a', Math.min(1, (now - boss.lastLineTime) / (boss.upgrades.lineCooldownMs || 10000)));
 
   const hpBarW = 110;
   const hpRatio = Math.max(0, boss.hp / boss.maxHp);
@@ -159,7 +251,11 @@ export function drawDruidBoss(ctx, boss, now) {
   ctx.textAlign = 'center';
   ctx.fillText(`${Math.ceil(boss.hp)} / ${boss.maxHp} HP`, boss.x, boss.y - boss.radius - 28);
 
-  if (boss.immuneUntil > now) {
+  if (boss.cage && boss.cage.hp > 0) {
+    ctx.fillStyle = '#a3e635';
+    ctx.font = '800 12px system-ui, sans-serif';
+    ctx.fillText('CHANNELING CAGE', boss.x, boss.y + boss.radius + 16);
+  } else if (boss.immuneUntil > now) {
     ctx.fillStyle = '#38bdf8';
     ctx.font = '800 13px system-ui, sans-serif';
     ctx.fillText('IMMUNE (2x FIRE)', boss.x, boss.y + boss.radius + 18);
@@ -178,19 +274,7 @@ export function drawDruidBoss(ctx, boss, now) {
   ctx.restore();
 
   if (boss.cage && boss.cage.hp > 0) {
-    const cg = boss.cage;
-    const rem = Math.max(0, (cg.durationMs - (now - cg.startTime)) / 1000);
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cg.x, cg.y, 34, 0, Math.PI * 2);
-    ctx.strokeStyle = cg.hitUntil > now ? '#f8fafc' : '#a3e635';
-    ctx.lineWidth = 5;
-    ctx.stroke();
-    ctx.fillStyle = '#fef08a';
-    ctx.font = '800 12px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(`CAGE (${cg.hp}/${cg.maxHp}) • ${rem.toFixed(1)}s`, cg.x, cg.y - 42);
-    ctx.restore();
+    drawBrambleCageNet(ctx, boss, boss.cage, now);
   }
 
   for (const bp of boss.bossProjectiles) {

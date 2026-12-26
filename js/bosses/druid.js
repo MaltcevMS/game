@@ -112,49 +112,55 @@ export function updateDruidBoss(boss, players, arenaBounds, dt, now) {
   if (boss.hp <= 0) return;
   const upg = boss.upgrades;
   const target = selectTargetPlayer(boss, players, now);
+  const isChannelingCage = Boolean(boss.cage && boss.cage.hp > 0);
 
-  updateEvasionMovement(boss, players, arenaBounds, dt, now);
   processDestructibleHits(boss, now);
 
-  if (target && now - boss.lastRootTime >= upg.rootCooldownMs) {
-    boss.lastRootTime = now;
-    spawnDamagingRoots(boss, target, now);
-  }
-  if (target && now - boss.lastLineTime >= upg.lineCooldownMs) {
-    boss.lastLineTime = now;
-    spawnThornLine(boss, target, now);
-  }
-  if (upg.hasSeedSpell && boss.hp < boss.maxHp && now - boss.lastSeedTime >= 12000) {
-    boss.lastSeedTime = now;
-    boss.seeds.push({ id: `seed:${now}`, startTime: now, durationMs: 2000 });
-  }
-  if (upg.hasUltPrison && !boss.prison && target && now - boss.lastPrisonTime >= 24000) {
-    boss.lastPrisonTime = now;
-    triggerPrisonUltimate(boss, players, now);
-  }
-  if (upg.hasUltShockwave && !boss.shockwave && target && now - boss.lastShockwaveTime >= 20000) {
-    boss.lastShockwaveTime = now;
-    boss.shockwave = { startTime: now, chargeMs: 1500, radius: 310 };
-  }
-  if (upg.hasUltCage && !boss.cage && target && now - boss.lastCageTime >= 20000) {
-    boss.lastCageTime = now;
-    triggerCageUltimate(boss, target, now);
-  }
-  if (upg.hasUltBulletHell && boss.hp <= boss.maxHp * 0.3 && now - boss.lastBulletHellTick >= 1000) {
-    boss.lastBulletHellTick = now;
-    const baseAngle = Math.random() * Math.PI * 2;
-    for (let i = 0; i < 6; i++) {
-      const a = baseAngle + (Math.PI * 2 * i) / 6;
-      const el = ELEMENT_ORDER[Math.floor(Math.random() * ELEMENT_ORDER.length)];
-      boss.bossProjectiles.push({
-        id: `dproj:${now}:${i}`,
-        element: el,
-        x: boss.x + Math.cos(a) * (boss.radius + 8),
-        y: boss.y + Math.sin(a) * (boss.radius + 8),
-        vx: Math.cos(a) * 320,
-        vy: Math.sin(a) * 320,
-        radius: 8
-      });
+  if (isChannelingCage) {
+    boss.facingAngle = Math.atan2(boss.cage.y - boss.y, boss.cage.x - boss.x);
+  } else {
+    updateEvasionMovement(boss, players, arenaBounds, dt, now);
+
+    if (target && now - boss.lastRootTime >= upg.rootCooldownMs) {
+      boss.lastRootTime = now;
+      spawnDamagingRoots(boss, target, now);
+    }
+    if (target && now - boss.lastLineTime >= upg.lineCooldownMs) {
+      boss.lastLineTime = now;
+      spawnThornLine(boss, target, now);
+    }
+    if (upg.hasSeedSpell && boss.hp < boss.maxHp && now - boss.lastSeedTime >= 12000) {
+      boss.lastSeedTime = now;
+      boss.seeds.push({ id: `seed:${now}`, startTime: now, durationMs: 2000 });
+    }
+    if (upg.hasUltPrison && !boss.prison && target && now - boss.lastPrisonTime >= 24000) {
+      boss.lastPrisonTime = now;
+      triggerPrisonUltimate(boss, players, now);
+    }
+    if (upg.hasUltShockwave && !boss.shockwave && target && now - boss.lastShockwaveTime >= 20000) {
+      boss.lastShockwaveTime = now;
+      boss.shockwave = { startTime: now, chargeMs: 1500, radius: 310 };
+    }
+    if (upg.hasUltCage && !boss.cage && target && now - boss.lastCageTime >= 20000) {
+      boss.lastCageTime = now;
+      triggerCageUltimate(boss, target, now);
+    }
+    if (upg.hasUltBulletHell && boss.hp <= boss.maxHp * 0.3 && now - boss.lastBulletHellTick >= 1000) {
+      boss.lastBulletHellTick = now;
+      const baseAngle = Math.random() * Math.PI * 2;
+      for (let i = 0; i < 6; i++) {
+        const a = baseAngle + (Math.PI * 2 * i) / 6;
+        const el = ELEMENT_ORDER[Math.floor(Math.random() * ELEMENT_ORDER.length)];
+        boss.bossProjectiles.push({
+          id: `dproj:${now}:${i}`,
+          element: el,
+          x: boss.x + Math.cos(a) * (boss.radius + 8),
+          y: boss.y + Math.sin(a) * (boss.radius + 8),
+          vx: Math.cos(a) * 320,
+          vy: Math.sin(a) * 320,
+          radius: 8
+        });
+      }
     }
   }
 
