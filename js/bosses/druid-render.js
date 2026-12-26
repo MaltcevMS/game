@@ -114,9 +114,11 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
     ctx.scale(side, 1);
 
     ctx.beginPath();
-    ctx.moveTo(r * 0.22, -r * 0.48);
-    ctx.bezierCurveTo(r * 0.48, -r * 1.08, r * 1.08, -r * 0.98, r * 1.52, -r * 0.42);
-    ctx.bezierCurveTo(r * 1.06, -r * 0.78, r * 0.54, -r * 0.82, r * 0.34, -r * 0.42);
+    ctx.moveTo(r * 0.42, -r * 0.34);
+    ctx.bezierCurveTo(r * 0.82, -r * 0.48, r * 1.18, -r * 0.08, r * 1.56, -r * 0.14);
+    ctx.quadraticCurveTo(r * 1.66, -r * 0.24, r * 1.60, -r * 0.38);
+    ctx.quadraticCurveTo(r * 1.52, -r * 0.26, r * 1.44, -r * 0.24);
+    ctx.bezierCurveTo(r * 1.12, -r * 0.22, r * 0.78, -r * 0.62, r * 0.34, -r * 0.18);
     ctx.closePath();
     ctx.fillStyle = '#78350f';
     ctx.fill();
@@ -124,33 +126,19 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    const tines = [
-      { bx: r * 0.52, by: -r * 0.78, tx: r * 0.58, ty: -r * 1.24 },
-      { bx: r * 0.88, by: -r * 0.84, tx: r * 1.08, ty: -r * 1.26 },
-      { bx: r * 1.18, by: -r * 0.72, tx: r * 1.48, ty: -r * 0.94 }
-    ];
-    for (const t of tines) {
-      ctx.beginPath();
-      ctx.moveTo(t.bx - 3, t.by);
-      ctx.quadraticCurveTo((t.bx + t.tx) * 0.5 - 3, (t.by + t.ty) * 0.5, t.tx, t.ty);
-      ctx.quadraticCurveTo((t.bx + t.tx) * 0.5 + 3, (t.by + t.ty) * 0.5, t.bx + 4, t.by + 3);
-      ctx.closePath();
-      ctx.fillStyle = '#92400e';
-      ctx.fill();
-      ctx.strokeStyle = '#3b1f0e';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-    }
+    ctx.beginPath();
+    ctx.moveTo(r * 0.44, -r * 0.28);
+    ctx.bezierCurveTo(r * 0.80, -r * 0.50, r * 1.15, -r * 0.15, r * 1.54, -r * 0.22);
+    ctx.strokeStyle = '#d97706';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.stroke();
 
     ctx.fillStyle = '#84cc16';
     ctx.beginPath();
-    ctx.arc(r * 0.54, -r * 0.76, 5.2, 0, Math.PI * 2);
-    ctx.arc(r * 1.02, -r * 0.78, 4.4, 0, Math.PI * 2);
+    ctx.arc(r * 0.46, -r * 0.28, 4.8, 0, Math.PI * 2);
     ctx.fill();
-
-    drawLeaf(ctx, r * 0.72, -r * 0.86, 13, 4, -0.55, '#4ade80');
-    drawLeaf(ctx, r * 1.24, -r * 0.66, 12, 3.8, -0.15, '#84cc16');
-    drawLeaf(ctx, r * 0.36, -r * 0.68, 11, 3.5, -1.15, '#22c55e');
+    drawLeaf(ctx, r * 0.56, -r * 0.36, 12, 3.8, -0.45, '#4ade80');
 
     ctx.restore();
   }
@@ -180,6 +168,28 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
       drawLeaf(ctx, lx, ly, row.len, row.wid, leafAngle, fill);
     }
   });
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(-2.5, -r * 0.48);
+  ctx.lineTo(-4.5, -r * 0.70);
+  ctx.quadraticCurveTo(0, -r * 0.76, 4.5, -r * 0.70);
+  ctx.lineTo(2.5, -r * 0.48);
+  ctx.closePath();
+  ctx.fillStyle = hit ? '#bbf7d0' : '#15803d';
+  ctx.fill();
+  ctx.strokeStyle = '#052e16';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(0, -r * 0.52);
+  ctx.lineTo(0, -r * 0.70);
+  ctx.strokeStyle = '#4ade80';
+  ctx.lineWidth = 1.4;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+  ctx.restore();
 
   for (const side of [-1, 1]) {
     ctx.save();

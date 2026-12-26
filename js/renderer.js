@@ -71,7 +71,7 @@ function drawPlayer(ctx, player, now) {
 
   if (state.activeSceneId === 'pvp-arena' && player.id !== state.myId) {
     const barW = PLAYER_SIZE + 6;
-    const hpRatio = Math.max(0, Math.min(1, (player.hp ?? 10) / 10));
+    const hpRatio = Math.max(0, Math.min(1, (player.hp ?? 100) / 100));
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(player.x - barW / 2, player.y - PLAYER_SIZE / 2 - 12, barW, 5);
     ctx.fillStyle = '#22c55e';

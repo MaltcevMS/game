@@ -176,7 +176,7 @@ export function updateDruidBoss(boss, players, arenaBounds, dt, now) {
     if (p.deadUntil > 0 && now >= p.deadUntil) {
       p.x = 180;
       p.y = arenaBounds.height / 2;
-      p.hp = 10;
+      p.hp = 100;
       p.deadUntil = 0;
       p.petrifiedUntil = 0;
     }

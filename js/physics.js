@@ -25,7 +25,7 @@ export function createPlayer(id) {
     x: spawn.x,
     y: spawn.y,
     angle: 0,
-    hp: 10,
+    hp: 100,
     power: createPowerPools(),
     knockbackVx: 0,
     knockbackVy: 0,

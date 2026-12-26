@@ -122,10 +122,10 @@ export function renderBottomHud() {
   }
   const localPlayer = state.players.get(state.myId);
   if (localPlayer && dom.hudHpFill && dom.hudHpText) {
-    const hp = Math.max(0, Math.min(10, Math.round(localPlayer.hp ?? 10)));
-    dom.hudHpFill.style.backgroundColor = color;
-    dom.hudHpFill.style.width = ((hp / 10) * 100) + '%';
-    dom.hudHpText.textContent = hp + '/10';
+    const hp = Math.max(0, Math.min(100, Math.round(localPlayer.hp ?? 100)));
+    dom.hudHpFill.style.width = ((hp / 100) * 100) + '%';
+    dom.hudHpFill.style.backgroundColor = '';
+    dom.hudHpText.textContent = hp + '/100';
   }
 }
 function selectMenuTab(tabName) {
