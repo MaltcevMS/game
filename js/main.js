@@ -26,6 +26,7 @@ import {
 } from './ui.js';
 import { send, changeScene, broadcastWorldState, startHostOrJoin } from './network.js';
 import { renderFrame } from './renderer.js';
+import { resolveDruidWallCollisions } from './bosses/druid-abilities.js';
 
 applyScene(getInitialSceneId());
 
@@ -468,6 +469,7 @@ function frame(now) {
       }
       druidBoss.facingAngle = Math.atan2(state.mouse.y - druidBoss.y, state.mouse.x - druidBoss.x);
     }
+    resolveDruidWallCollisions(druidBoss, now);
     state.camera.x = druidBoss.x;
     state.camera.y = druidBoss.y;
   }

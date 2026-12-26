@@ -121,20 +121,33 @@ export function spawnDamagingRoots(boss, target, now) {
   const vel = upg.predictRoots ? estimatePlayerVelocity(target) : { vx: 0, vy: 0 };
   const baseX = target.x + vel.vx * delaySec;
   const baseY = target.y + vel.vy * delaySec;
+  const minSpacing = ROOT_RADIUS * 2 + 4;
+  const placed = [{ x: baseX, y: baseY }];
 
-  for (let i = 0; i < upg.rootCount; i++) {
-    let ox = 0;
-    let oy = 0;
-    if (i > 0) {
-      const a = ((Math.PI * 2) / Math.max(1, upg.rootCount - 1)) * (i - 1) + Math.random() * 0.5;
-      const dist = 62 + (i % 2) * 28;
-      ox = Math.cos(a) * dist;
-      oy = Math.sin(a) * dist;
+  for (let i = 1; i < upg.rootCount; i++) {
+    let chosen = null;
+    for (let attempt = 0; attempt < 30; attempt++) {
+      const a = Math.random() * Math.PI * 2;
+      const dist = minSpacing + Math.random() * 44;
+      const cx = baseX + Math.cos(a) * dist;
+      const cy = baseY + Math.sin(a) * dist;
+      if (placed.every((p) => Math.hypot(cx - p.x, cy - p.y) >= minSpacing)) {
+        chosen = { x: cx, y: cy };
+        break;
+      }
     }
+    if (!chosen) {
+      const fallbackAngle = ((Math.PI * 2) / Math.max(1, upg.rootCount - 1)) * (i - 1);
+      chosen = { x: baseX + Math.cos(fallbackAngle) * minSpacing, y: baseY + Math.sin(fallbackAngle) * minSpacing };
+    }
+    placed.push(chosen);
+  }
+
+  for (let i = 0; i < placed.length; i++) {
     boss.roots.push({
       id: `root:${now}:${i}:${Math.random().toString(36).slice(2, 6)}`,
-      x: baseX + ox,
-      y: baseY + oy,
+      x: placed[i].x,
+      y: placed[i].y,
       radius: ROOT_RADIUS,
       startTime: now,
       delayMs: upg.rootDelayMs,

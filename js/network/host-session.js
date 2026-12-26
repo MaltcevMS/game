@@ -11,6 +11,7 @@ import { castSpellOnHost } from './spell-dispatch.js';
 import { getWorldState } from './world-sync.js';
 import { send } from './peer-manager.js';
 import { setStatus, renderSceneExplorer, setElementSelectionLocked } from '../ui.js';
+import { resolveDruidWallCollisions } from '../bosses/druid-abilities.js';
 
 const clientConns = new Map();
 
@@ -50,6 +51,7 @@ function acceptPlayerState(playerId, message) {
     const scene = getActiveScene();
     druidBoss.x = Math.max(pad, Math.min(scene.width - pad, message.x));
     druidBoss.y = Math.max(pad, Math.min(scene.height - pad, message.y));
+    resolveDruidWallCollisions(druidBoss, now);
     druidBoss.facingAngle = message.angle;
     player.x = -9999;
     player.y = -9999;
