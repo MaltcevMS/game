@@ -27,17 +27,19 @@ function drawLeaf(ctx, x, y, len, wid, angle, fill, stroke = '#14532d') {
 
 function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
   const r = boss.radius;
+  const bx = Math.round(boss.x);
+  const by = Math.round(boss.y);
   const hit = boss.hitUntil > now;
   const sway = Math.sin(now / 260) * 3.5;
 
   ctx.beginPath();
-  ctx.arc(boss.x, boss.y, r + 14, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * cooldownRatio);
+  ctx.arc(bx, by, r + 14, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * cooldownRatio);
   ctx.strokeStyle = cooldownRatio >= 1 ? '#d9ed92' : 'rgba(148, 163, 184, 0.45)';
   ctx.lineWidth = 3.5;
   ctx.stroke();
 
   ctx.save();
-  ctx.translate(boss.x, boss.y);
+  ctx.translate(bx, by);
   ctx.rotate(boss.facingAngle + Math.PI / 2);
 
   for (const side of [-1, 1]) {

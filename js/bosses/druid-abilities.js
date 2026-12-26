@@ -304,14 +304,15 @@ export function processDestructibleHits(boss, now) {
 export function updateEvasionMovement(boss, players, bounds, dt, now) {
   let dodgeX = 0;
   let dodgeY = 0;
+  let hasActiveThreat = false;
 
   const cx = bounds.width / 2;
   const cy = bounds.height / 2;
   const toCenterX = cx - boss.x;
   const toCenterY = cy - boss.y;
-  const centerDist = Math.hypot(toCenterX, toCenterY) || 1;
-  const centerDirX = toCenterX / centerDist;
-  const centerDirY = toCenterY / centerDist;
+  const centerDist = Math.hypot(toCenterX, toCenterY);
+  const centerDirX = centerDist > 1 ? toCenterX / centerDist : 0;
+  const centerDirY = centerDist > 1 ? toCenterY / centerDist : 0;
 
   const edgeMargin = Math.min(
     boss.x - boss.radius,
@@ -319,7 +320,9 @@ export function updateEvasionMovement(boss, players, bounds, dt, now) {
     boss.y - boss.radius,
     bounds.height - boss.radius - boss.y
   );
-  const cornerUrgency = edgeMargin < 240 ? Math.pow((240 - Math.max(0, edgeMargin)) / 240, 1.5) * 4.2 : 0.25;
+  const cornerUrgency = edgeMargin < 240
+    ? Math.pow((240 - Math.max(0, edgeMargin)) / 240, 1.5) * 4.2
+    : (centerDist > 28 ? 0.25 : 0);
 
   if (boss.upgrades.evadeSpells) {
     for (const aoe of state.aoes.values()) {
@@ -329,6 +332,7 @@ export function updateEvasionMovement(boss, players, bounds, dt, now) {
       const dist = Math.hypot(dx, dy);
       const safeDist = aoe.radius + boss.radius + 36;
       if (dist < safeDist) {
+        hasActiveThreat = true;
         const nx = dist > 1 ? dx / dist : centerDirX;
         const ny = dist > 1 ? dy / dist : centerDirY;
         const inside = dist <= aoe.radius + boss.radius;
@@ -345,6 +349,7 @@ export function updateEvasionMovement(boss, players, bounds, dt, now) {
       const dist = Math.hypot(dx, dy);
       const safeDist = wall.radius + boss.radius + (wall.element === 'fire' ? 42 : 30);
       if (dist < safeDist && dist > 0.1) {
+        hasActiveThreat = true;
         const nx = dx / dist;
         const ny = dy / dist;
         const tangentX = -ny;
@@ -361,6 +366,7 @@ export function updateEvasionMovement(boss, players, bounds, dt, now) {
       const dy = boss.y - arc.y;
       const dist = Math.hypot(dx, dy);
       if (dist < 260 && dist > 1) {
+        hasActiveThreat = true;
         const vx = arc.targetX - arc.startX;
         const vy = arc.targetY - arc.startY;
         const px = -vy / (Math.hypot(vx, vy) || 1);
@@ -373,6 +379,7 @@ export function updateEvasionMovement(boss, players, bounds, dt, now) {
 
     for (const seg of computeBeams(now).segments) {
       if (pointToSegmentDist(boss.x, boss.y, seg.startX, seg.startY, seg.endX, seg.endY) < boss.radius + 55) {
+        hasActiveThreat = true;
         const side = ((boss.x - seg.startX) * -seg.dy + (boss.y - seg.startY) * seg.dx) >= 0 ? 1 : -1;
         dodgeX += -seg.dy * side * 1.9;
         dodgeY += seg.dx * side * 1.9;
@@ -386,19 +393,27 @@ export function updateEvasionMovement(boss, players, bounds, dt, now) {
     const dy = target.y - boss.y;
     const dist = Math.hypot(dx, dy) || 1;
     boss.facingAngle = Math.atan2(dy, dx);
+    // Deadzone between 235px and 425px so the boss stands rock-solid when at ideal range
     if (dist < 220 && edgeMargin > 220) { dodgeX -= (dx / dist) * 0.75; dodgeY -= (dy / dist) * 0.75; }
     else if (dist > 440) { dodgeX += (dx / dist) * 0.75; dodgeY += (dy / dist) * 0.75; }
   }
 
-  dodgeX += centerDirX * cornerUrgency;
-  dodgeY += centerDirY * cornerUrgency;
+  if (cornerUrgency > 0) {
+    dodgeX += centerDirX * cornerUrgency;
+    dodgeY += centerDirY * cornerUrgency;
+  }
 
   const len = Math.hypot(dodgeX, dodgeY);
-  if (len > 0.05 && !boss.prison && !boss.shockwave) {
+  if (len > 0.18 && !boss.prison && !boss.shockwave) {
     const speed = boss.moveSpeed || MOVE_SPEED;
+    let step = speed * dt;
+    // Clamp step when returning to center with no active threat so it never overshoots
+    if (!hasActiveThreat && centerDist > 0 && centerDist < 36) {
+      step = Math.min(step, centerDist);
+    }
     const pad = boss.radius + 24;
-    boss.x = Math.max(pad, Math.min(bounds.width - pad, boss.x + (dodgeX / len) * speed * dt));
-    boss.y = Math.max(pad, Math.min(bounds.height - pad, boss.y + (dodgeY / len) * speed * dt));
+    boss.x = Math.max(pad, Math.min(bounds.width - pad, boss.x + (dodgeX / len) * step));
+    boss.y = Math.max(pad, Math.min(bounds.height - pad, boss.y + (dodgeY / len) * step));
   }
   resolveDruidWallCollisions(boss, now);
 }
