@@ -160,7 +160,7 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
     ctx.restore();
   }
 
-  // 4. Lush Swept-Back Leaf Canopy Crown (smooth, non-spiky foliage)
+  // 4. Lush Swept-Back Leaf Canopy Crown
   ctx.beginPath();
   ctx.arc(0, -2, r * 0.86, 0, Math.PI * 2);
   ctx.fillStyle = hit ? '#86efac' : '#166534';
@@ -169,12 +169,26 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
   ctx.lineWidth = 2.5;
   ctx.stroke();
 
+  // Small glowing forest-spirit eyes peeking beneath the front leaf fringe
+  for (const eyeX of [-11, 11]) {
+    const eyeY = -r * 0.62;
+    ctx.beginPath();
+    ctx.ellipse(eyeX, eyeY, 4.2, 3.2, eyeX < 0 ? 0.18 : -0.18, 0, Math.PI * 2);
+    ctx.fillStyle = '#052e16';
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.ellipse(eyeX, eyeY - 0.4, 2.8, 2.0, eyeX < 0 ? 0.18 : -0.18, 0, Math.PI * 2);
+    ctx.fillStyle = '#fef08a';
+    ctx.fill();
+  }
+
   // Overlapping leaves swept gently backward (+Y) like layered hair/foliage
   const leafPalette = ['#15803d', '#16a34a', '#22c55e', '#4ade80', '#65a30d', '#84cc16'];
   const rows = [
-    { y: -r * 0.58, count: 5, span: r * 0.48, len: 18, wid: 7.5 },
-    { y: -r * 0.34, count: 7, span: r * 0.66, len: 20, wid: 8.0 },
-    { y: -r * 0.08, count: 8, span: r * 0.72, len: 20, wid: 8.0 },
+    { y: -r * 0.52, count: 5, span: r * 0.48, len: 18, wid: 7.5 },
+    { y: -r * 0.30, count: 7, span: r * 0.66, len: 20, wid: 8.0 },
+    { y: -r * 0.06, count: 8, span: r * 0.72, len: 20, wid: 8.0 },
     { y: r * 0.18, count: 7, span: r * 0.64, len: 19, wid: 7.5 },
     { y: r * 0.42, count: 5, span: r * 0.44, len: 17, wid: 7.0 }
   ];
@@ -183,7 +197,6 @@ function drawDruidSpiritBody(ctx, boss, cooldownRatio, now) {
       const t = row.count === 1 ? 0 : (i / (row.count - 1)) * 2 - 1;
       const lx = t * row.span;
       const ly = row.y + Math.abs(t) * 5;
-      // Sweep downward (+Math.PI/2) and gently outward along the contour
       const leafAngle = Math.PI / 2 - t * 0.42;
       const fill = hit ? '#bbf7d0' : leafPalette[(i + ri * 2) % leafPalette.length];
       drawLeaf(ctx, lx, ly, row.len, row.wid, leafAngle, fill);
