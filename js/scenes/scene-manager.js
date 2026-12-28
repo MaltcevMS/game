@@ -8,6 +8,7 @@ import { druidScene } from './druid-scene.js';
 import { pvpArenaScene } from './pvp-arena.js';
 import { beaconRoomScene } from './beacon-room.js';
 import { escortRelicScene } from './escort-relic-room.js';
+import { nemesisArenaScene } from './nemesis-arena.js';
 
 export const SCENES = [
   arenaScene,
@@ -17,7 +18,8 @@ export const SCENES = [
   dummyRoomScene,
   pvpArenaScene,
   beaconRoomScene,
-  escortRelicScene
+  escortRelicScene,
+  nemesisArenaScene
 ];
 
 const SCENE_MAP = new Map(SCENES.map((scene) => [scene.id, scene]));
@@ -84,7 +86,7 @@ export function resetPlayersForScene(onResetLocalState) {
       };
     player.x = spawn.x;
     player.y = spawn.y;
-    player.hp = 10;
+    player.hp = currentScene.id === 'nemesis-arena' ? 100 : 10;
     player.deadUntil = 0;
     player.petrifiedUntil = 0;
     player.hitUntil = 0;

@@ -7,6 +7,7 @@ import { ARC_CURVE_DEFAULT, normalizeArcCurve } from '../spells/elemental-projec
 import { computeSpellCost, spendPower } from '../elemental-power.js';
 import { druidBoss } from '../scenes/druid-scene.js';
 import { applyDruidTreeSelection, triggerDruidPlayerSkill } from '../bosses/druid.js';
+import { selectNemesisBoon } from '../scenes/nemesis-arena.js';
 import { castSpellOnHost } from './spell-dispatch.js';
 import { getWorldState } from './world-sync.js';
 import { send } from './peer-manager.js';
@@ -102,6 +103,10 @@ function handleHostMessage(connection, message) {
   if (!message || typeof message !== 'object') return;
   if (message.type === 'scene-request' && state.players.has(connection.peer)) {
     changeScene(message.sceneId);
+    return;
+  }
+  if (message.type === 'nemesis-boon' && state.players.has(connection.peer)) {
+    if (selectNemesisBoon(message.boonId)) broadcastWorldState();
     return;
   }
   if (message.type === 'druid-tree' && state.players.has(connection.peer) && Array.isArray(message.selectedIds)) {
