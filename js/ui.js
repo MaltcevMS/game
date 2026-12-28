@@ -122,12 +122,14 @@ export function renderBottomHud() {
   }
   const localPlayer = state.players.get(state.myId);
   if (localPlayer && dom.hudHpFill && dom.hudHpText) {
-    const hp = Math.max(0, Math.min(100, Math.round(localPlayer.hp ?? 100)));
-    dom.hudHpFill.style.width = ((hp / 100) * 100) + '%';
+    const maxHp = localPlayer.maxHp || 100;
+    const hp = Math.max(0, Math.min(maxHp, Math.round(localPlayer.hp ?? maxHp)));
+    dom.hudHpFill.style.width = ((hp / maxHp) * 100) + '%';
     dom.hudHpFill.style.backgroundColor = '';
-    dom.hudHpText.textContent = hp + '/100';
+    dom.hudHpText.textContent = hp + '/' + maxHp;
   }
 }
+
 function selectMenuTab(tabName) {
   for (const t of [
     { id: 'connection', btn: dom.tabConnectionBtn, panel: dom.panelConnection },
@@ -169,19 +171,18 @@ export function initUiEvents(onHostOrJoin, onSettingsSaved) {
   dom.modeTurnBtn?.addEventListener('click', () => setConnectionMode('turn'));
   setConnectionMode(getConnectionMode());
   if (dom.joinInput) dom.joinInput.value = localStorage.getItem('ea_room_code') || 'Arena1';
-  if (dom.turnUserInput) { dom.turnUserInput.value = localStorage.getItem('ea_turn_user') || ''; dom.turnUserInput.addEventListener('input', () => localStorage.setItem('ea_turn_user', dom.turnUserInput.value.trim())); }
-  if (dom.turnPassInput) { dom.turnPassInput.value = localStorage.getItem('ea_turn_pass') || ''; dom.turnPassInput.addEventListener('input', () => localStorage.setItem('ea_turn_pass', dom.turnPassInput.value.trim())); }
-  dom.hostJoinBtn?.addEventListener('click', onHostOrJoin);
-  dom.joinInput?.addEventListener('keydown', (e) => { if (e.key === 'Enter') onHostOrJoin(); });
-  wireFolderToggle(dom.bossesFolder, dom.bossesScenes);
-  wireFolderToggle(dom.roomsFolder, dom.roomsScenes);
-  dom.sceneSearch?.addEventListener('input', renderSceneExplorer);
-  dom.scenePanelBtn?.addEventListener('click', () => setSceneExplorerVisible(Boolean(dom.featureExplorer?.hidden)));
-  dom.insertDummyBtn?.addEventListener('click', openDummyModal);
-  dom.clearDummiesBtn?.addEventListener('click', () => { clearDummyPlayers(); updateDummyControlsUi(); });
-  dom.dummyCloseBtn?.addEventListener('click', closeDummyModal);
-  dom.dummyCancelBtn?.addEventListener('click', closeDummyModal);
-  dom.dummyConfirmBtn?.addEventListener('click', () => { insertDummyPlayer({ spellId: dom.dummySpellSelect?.value || 'elemental-projectile', element: dom.dummyElementSelect?.value || 'water', intervalMs: Number(dom.dummyIntervalSelect?.value) || 1500, aimMode: dom.dummyAimSelect?.value || 'player' }); closeDummyModal(); updateDummyControlsUi(); });
-
-  renderDruidSkills(); renderDruidTree(); renderColorSwatches(); renderMouseSlots(); selectElement(state.selectedElement); renderBottomHud(); updateDummyControlsUi();
+if (dom.turnUserInput) { dom.turnUserInput.value = localStorage.getItem('ea_turn_user') || ''; dom.turnUserInput.addEventListener('input', () => localStorage.setItem('ea_turn_user', dom.turnUserInput.value.trim())); }
+if (dom.turnPassInput) { dom.turnPassInput.value = localStorage.getItem('ea_turn_pass') || ''; dom.turnPassInput.addEventListener('input', () => localStorage.setItem('ea_turn_pass', dom.turnPassInput.value.trim())); }
+dom.hostJoinBtn?.addEventListener('click', onHostOrJoin);
+dom.joinInput?.addEventListener('keydown', (e) => { if (e.key === 'Enter') onHostOrJoin(); });
+wireFolderToggle(dom.bossesFolder, dom.bossesScenes);
+wireFolderToggle(dom.roomsFolder, dom.roomsScenes);
+dom.sceneSearch?.addEventListener('input', renderSceneExplorer);
+dom.scenePanelBtn?.addEventListener('click', () => setSceneExplorerVisible(Boolean(dom.featureExplorer?.hidden)));
+dom.insertDummyBtn?.addEventListener('click', openDummyModal);
+dom.clearDummiesBtn?.addEventListener('click', () => { clearDummyPlayers(); updateDummyControlsUi(); });
+dom.dummyCloseBtn?.addEventListener('click', closeDummyModal);
+dom.dummyCancelBtn?.addEventListener('click', closeDummyModal);
+dom.dummyConfirmBtn?.addEventListener('click', () => { insertDummyPlayer({ spellId: dom.dummySpellSelect?.value || 'elemental-projectile', element: dom.dummyElementSelect?.value || 'water', intervalMs: Number(dom.dummyIntervalSelect?.value) || 1500, aimMode: dom.dummyAimSelect?.value || 'player' }); closeDummyModal(); updateDummyControlsUi(); });
+renderDruidSkills(); renderDruidTree(); renderColorSwatches(); renderMouseSlots(); selectElement(state.selectedElement); renderBottomHud(); updateDummyControlsUi();
 }

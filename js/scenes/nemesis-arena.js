@@ -1,8 +1,7 @@
-import { PLAYER_HIT_RADIUS } from '../config.js';
+import { PLAYER_HIT_RADIUS, PLAYER_SIZE } from '../config.js';
 import { state } from '../state.js';
 import { resolveSceneObstacleCollisions } from './scene-manager.js';
 import { applyElementStatus } from '../spells/status-effects.js';
-
 
 const ARENA_W = 960;
 const ARENA_H = 540;
@@ -11,14 +10,14 @@ const BOONS = [
   {
     id: 'unstable_mana',
     title: 'Unstable Mana',
-    pro: '+35% faster elemental power regeneration',
-    con: '25% chance to ignite a fire trap beneath you when casting'
+    pro: '+50% faster elemental power regeneration',
+    con: '25% chance to ignite a fire trap beneath you when casting any spell'
   },
   {
     id: 'glass_cannon',
     title: 'Glass Cannon',
-    pro: '+45% spell damage and knockback force',
-    con: 'Enemy knockbacks and pulls affect you 2x stronger'
+    pro: '2x spell damage (+100%) and +50% knockback force',
+    con: 'Enemy hits, knockbacks, and pulls affect you 2x stronger'
   },
   {
     id: 'heavy_cloak',
@@ -29,13 +28,13 @@ const BOONS = [
   {
     id: 'blood_pact',
     title: 'Blood Pact',
-    pro: 'Hitting enemies with spells restores +4 HP',
+    pro: 'Every spell hit restores +6 HP',
     con: 'Maximum HP reduced by 25% (75 Max HP)'
   },
   {
     id: 'elemental_core',
     title: 'Elemental Resonance',
-    pro: '+50% burn, chill/slow, and root durations on enemies',
+    pro: '+50% burn, chill/slow, and Earth root durations on enemies',
     con: 'Arena fire and spike traps deal +50% damage to you'
   }
 ];
@@ -63,7 +62,7 @@ const CLASS_MUTS = [
     label: '+Trap Dash',
     title: 'Flanker: Shadow Mine',
     pro: 'Plants an active spike rune directly beneath the target after blinking.',
-    con: 'Critical Fire weakness: takes +75% damage from Fire spells and burns.'
+    con: 'Critical Fire weakness: takes 2x damage from Fire spells and burns.'
   },
   {
     id: 'tac_chain',
@@ -92,15 +91,15 @@ const TEAM_MUTS = [
     id: 'hive_focus',
     title: 'Squad Tactic: Hive Focus',
     pro: 'Any enemy hit forces the entire squad to focus that player for 3s.',
-    con: 'Squad clumps together and takes +50% damage from AoEs and wall slams.'
+    con: 'Squad clumps together and takes +1 bonus damage from all hits.'
   }
 ];
 
 const PILLARS = [
-  { x: 275, y: 155, w: 58, h: 58 },
-  { x: 275, y: 385, w: 58, h: 58 },
-  { x: 685, y: 155, w: 58, h: 58 },
-  { x: 685, y: 385, w: 58, h: 58 }
+  { x: 275, y: 155, w: 58, h: 58, radius: 31 },
+  { x: 275, y: 385, w: 58, h: 58, radius: 31 },
+  { x: 685, y: 155, w: 58, h: 58, radius: 31 },
+  { x: 685, y: 385, w: 58, h: 58, radius: 31 }
 ];
 
 const CHASMS = [
@@ -130,6 +129,8 @@ const nemesis = {
   callouts: [],
   links: [],
   particles: [],
+  fallingEntities: [],
+  seenArcIds: new Set(),
   lastUpdateAt: 0,
   nextId: 1
 };
@@ -216,8 +217,10 @@ function setupRound(scene) {
   nemesis.callouts = [];
   nemesis.links = [];
   nemesis.particles = [];
+  nemesis.fallingEntities = [];
+  nemesis.seenArcIds.clear();
   nemesis.traps = BASE_TRAPS.map((t) => ({ ...t }));
-  scene.obstacles = [];
+  scene.obstacles = PILLARS.map((p) => ({ x: p.x, y: p.y, radius: p.radius, kind: 'pillar' }));
 
   const maxHp = getPlayerMaxHp();
   let idx = 0;
@@ -246,7 +249,7 @@ function ensureVictoryModal() {
   if (modalEl) return modalEl;
   modalEl = document.createElement('div');
   modalEl.id = 'nemesisVictoryModal';
-  modalEl.style.cssText = 'position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:18px;background:rgba(8,10,15,0.84);backdrop-filter:blur(4px);';
+  modalEl.style.cssText = 'position:fixed;inset:0;z-index:60;display:none;place-items:center;padding:18px;background:rgba(8,10,15,0.84);backdrop-filter:blur(4px);';
   modalEl.hidden = true;
   document.body.appendChild(modalEl);
   return modalEl;
@@ -259,7 +262,6 @@ function hideVictoryPopup() {
     modalEl.style.display = 'none';
   }
 }
-
 function renderVictoryPopup() {
   const modal = ensureVictoryModal();
   if (!nemesis.awaitingBoon || state.activeSceneId !== 'nemesis-arena') {
@@ -269,7 +271,6 @@ function renderVictoryPopup() {
   if (nemesis.popupRendered && !modal.hidden) return;
   nemesis.popupRendered = true;
 
-  const isClient = Boolean(state.hostConn);
   const mutHtml = [
     nemesis.pendingClassMut
       ? `<div style="background:rgba(88,28,135,0.24);border:1px solid #7e22ce;border-radius:8px;padding:10px 12px;margin-bottom:8px;font-size:12.5px;">
@@ -296,9 +297,7 @@ function renderVictoryPopup() {
         <div style="color:#4ade80;font-size:12px;margin-bottom:4px;">+ Boon: ${b.pro}</div>
         <div style="color:#f87171;font-size:12px;">− Trade-off: ${b.con}</div>
       </div>
-      <button type="button" data-boon-id="${b.id}" ${isClient ? 'disabled' : ''} style="width:100%;padding:7px;font-size:12px;">
-        ${isClient ? 'Host Choosing...' : 'Select Boon'}
-      </button>
+      <button type="button" data-boon-id="${b.id}" style="width:100%;padding:7px;font-size:12px;">Select Boon</button>
     </div>
   `).join('');
 
@@ -315,17 +314,16 @@ function renderVictoryPopup() {
   `;
 
   modal.hidden = false;
-  if (!isClient) {
-    for (const btn of modal.querySelectorAll('[data-boon-id]')) {
-      btn.addEventListener('click', () => selectNemesisBoon(btn.dataset.boonId));
-    }
+  modal.style.display = 'grid';
+  for (const btn of modal.querySelectorAll('[data-boon-id]')) {
+    btn.addEventListener('click', () => selectNemesisBoon(btn.dataset.boonId));
   }
 }
 
 export function selectNemesisBoon(boonId) {
   if (!nemesis.awaitingBoon) return false;
   if (state.hostConn) {
-    send(state.hostConn, { type: 'nemesis-boon', boonId });
+    if (state.hostConn.open) state.hostConn.send({ type: 'nemesis-boon', boonId });
     return true;
   }
   const chosen = nemesis.boonChoices.find((b) => b.id === boonId) || BOONS.find((b) => b.id === boonId);
@@ -337,6 +335,7 @@ export function selectNemesisBoon(boonId) {
 
 function triggerVictoryState() {
   nemesis.awaitingBoon = true;
+  nemesis.popupRendered = false;
   nemesis.pendingClassMut = null;
   nemesis.pendingTeamMut = null;
 
@@ -363,7 +362,8 @@ function triggerVictoryState() {
 function damagePlayer(player, amount, now, label = null) {
   if (!player || player.deadUntil > now) return;
   if (state.shields.has(player.id)) return;
-  player.hp = Math.max(0, (player.hp ?? getPlayerMaxHp()) - amount);
+  const incoming = hasBoon('glass_cannon') ? Math.round(amount * 1.5) : amount;
+  player.hp = Math.max(0, (player.hp ?? getPlayerMaxHp()) - incoming);
   player.hitUntil = now + 200;
   if (label) addCallout(player.x, player.y - 24, label, '#fca5a5');
   if (player.hp <= 0) {
@@ -371,18 +371,45 @@ function damagePlayer(player, amount, now, label = null) {
   }
 }
 
+function startChasmFall(ent, chasm, isPlayer, now) {
+  const safeX = ent.x < chasm.x ? chasm.x - chasm.w / 2 - 28 : chasm.x + chasm.w / 2 + 28;
+  const safeY = ent.y;
+  nemesis.fallingEntities.push({
+    id: ent.id,
+    isPlayer,
+    startX: ent.x,
+    startY: ent.y,
+    chasmX: chasm.x,
+    chasmY: chasm.y,
+    safeX,
+    safeY,
+    color: ent.color || '#38bdf8',
+    startTime: now,
+    duration: 750
+  });
+  ent.x = safeX;
+  ent.y = safeY;
+  ent.knockbackVx = 0;
+  ent.knockbackVy = 0;
+  ent.petrifiedUntil = Math.max(ent.petrifiedUntil || 0, now + 750);
+  emitSparks(chasm.x, chasm.y, '#38bdf8', 16);
+
+  if (isPlayer) {
+    damagePlayer(ent, 25, now, 'Chasm Fall! -25');
+  } else {
+    ent.hp = Math.max(0, ent.hp - 10);
+    ent.hitUntil = now + 750;
+    addCallout(chasm.x, chasm.y - 28, 'Chasm Fall! -10', '#38bdf8');
+  }
+}
+
 function applyChasmCheck(ent, isPlayer, now) {
+  if (nemesis.fallingEntities.some((f) => f.id === ent.id)) return;
+  const hitR = isPlayer ? PLAYER_HIT_RADIUS * 0.6 : (ent.radius || 15) * 0.6;
   for (const c of CHASMS) {
-    if (rectCircleHit(c.x, c.y, c.w - 14, c.h - 14, ent.x, ent.y, 4)) {
-      ent.x = ent.x < c.x ? c.x - c.w / 2 - 24 : c.x + c.w / 2 + 24;
-      emitSparks(ent.x, ent.y, '#38bdf8', 14);
-      if (isPlayer) {
-        damagePlayer(ent, 30, now, 'Chasm Fall! -30');
-      } else {
-        ent.hp = Math.max(0, ent.hp - 10);
-        ent.hitUntil = now + 220;
-        addCallout(ent.x, ent.y - 22, 'Chasm Fall! -10', '#38bdf8');
-      }
+    if (rectCircleHit(c.x, c.y, c.w - 6, c.h - 6, ent.x, ent.y, hitR)) {
+      startChasmFall(ent, c, isPlayer, now);
+      return;
     }
   }
 }
@@ -415,7 +442,7 @@ export const nemesisArenaScene = {
   useCamera: false,
   boss: null,
   targets: [],
-  obstacles: [],
+  obstacles: PILLARS.map((p) => ({ x: p.x, y: p.y, radius: p.radius, kind: 'pillar' })),
 
   getSpawnPoint(index = 0) {
     return { x: 145, y: 185 + (index % 3) * 85 };
@@ -448,10 +475,10 @@ export const nemesisArenaScene = {
       target.cd1 = Math.max(target.cd1, 1.8);
     }
 
-    let dmg = hasBoon('glass_cannon') ? 1.45 : 1;
-    if (el === 'fire' && target.role === 'assassin' && hasClassMut('ass_mine')) dmg *= 1.75;
+    let dmg = hasBoon('glass_cannon') ? 2 : 1;
+    if (el === 'fire' && target.role === 'assassin' && hasClassMut('ass_mine')) dmg *= 2;
     if (el === 'water' && target.role === 'tank' && hasClassMut('tank_magnet') && (target.statuses?.slowUntil || 0) > now) dmg *= 2;
-    if (hasTeamMut('hive_focus')) dmg *= 1.35;
+    if (hasTeamMut('hive_focus')) dmg += 1;
 
     const dealt = Math.max(1, Math.round(dmg));
     target.hp = Math.max(0, target.hp - dealt);
@@ -473,7 +500,10 @@ export const nemesisArenaScene = {
     if (hasBoon('blood_pact')) {
       const maxHp = getPlayerMaxHp();
       for (const p of state.players.values()) {
-        if (!(p.deadUntil > now)) p.hp = Math.min(maxHp, (p.hp ?? maxHp) + 4);
+        if (!(p.deadUntil > now) && (p.hp ?? maxHp) < maxHp) {
+          p.hp = Math.min(maxHp, (p.hp ?? maxHp) + 6);
+          addCallout(p.x, p.y - 26, '+6 HP', '#4ade80');
+        }
       }
     }
 
@@ -491,17 +521,35 @@ export const nemesisArenaScene = {
     if (nemesis.awaitingBoon) { renderVictoryPopup(); return; }
     hideVictoryPopup();
 
+    for (let i = nemesis.fallingEntities.length - 1; i >= 0; i--) {
+      if (now >= nemesis.fallingEntities[i].startTime + nemesis.fallingEntities[i].duration) {
+        nemesis.fallingEntities.splice(i, 1);
+      }
+    }
+
     const maxHp = getPlayerMaxHp();
     for (const p of state.players.values()) {
       if (p.hp > maxHp) p.hp = maxHp;
       if (hasBoon('unstable_mana') && p.power) {
-        p.power.fire = Math.min(100, p.power.fire + 4.5 * dt);
-        p.power.water = Math.min(100, p.power.water + 4.5 * dt);
-        p.power.earth = Math.min(100, p.power.earth + 4.5 * dt);
+        p.power.fire = Math.min(100, p.power.fire + 6 * dt);
+        p.power.water = Math.min(100, p.power.water + 6 * dt);
+        p.power.earth = Math.min(100, p.power.earth + 6 * dt);
+
+        let castTriggered = false;
         const latestCast = Math.max(p.lastAoeAt || 0, p.lastWallAt || 0, p.lastBlinkAt || 0, p.lastBuffAt || 0);
-        if ((p.lastSpellTrapCheckAt || 0) < latestCast) {
-          p.lastSpellTrapCheckAt = now;
-          if (Math.random() < 0.25) nemesis.traps.push({ x: p.x, y: p.y, w: 46, h: 46, type: 'fire', timer: 0, active: true, temp: 3.2 });
+        if ((p.lastSpellTrapCheckAt || 0) < latestCast) { p.lastSpellTrapCheckAt = now; castTriggered = true; }
+        for (const arc of state.arcProjectiles.values()) {
+          if (arc.ownerId === p.id && !nemesis.seenArcIds.has(arc.id)) {
+            nemesis.seenArcIds.add(arc.id);
+            castTriggered = true;
+          }
+        }
+        if ((p.isBeaming || p.activeCharge) && now - (p.lastChannelTrapAt || 0) > 1200) {
+          p.lastChannelTrapAt = now;
+          castTriggered = true;
+        }
+        if (castTriggered && Math.random() < 0.25) {
+          nemesis.traps.push({ x: p.x, y: p.y, w: 46, h: 46, type: 'fire', timer: 0, active: true, temp: 3.2 });
         }
       }
       if (hasBoon('heavy_cloak')) { p.knockbackVx = 0; p.knockbackVy = 0; }
@@ -610,7 +658,8 @@ export const nemesisArenaScene = {
         const gx = dist < 250 ? e.x + (e.x - target.x) : target.x;
         const gy = dist < 250 ? e.y + (e.y - target.y) : target.y;
         const ang = computeSteerAngle(e, gx, gy);
-        e.x += Math.cos(ang) * spd * dt; e.y += Math.sin(ang) * spd * dt;
+        e.x += Math.cos(ang) * spd * dt;
+        e.y += Math.sin(ang) * spd * dt;
         if (e.cd1 <= 0) {
           e.cd1 = solo ? 1.55 : 2.5;
           const a = Math.atan2(target.y - e.y, target.x - e.x);
@@ -619,7 +668,7 @@ export const nemesisArenaScene = {
         if (e.cd2 <= 0) {
           e.cd2 = 4.2;
           nemesis.traps.push({ x: target.x, y: target.y, w: 50, h: 50, type: 'spikes', timer: 0, active: true, temp: 3.4 });
-                    addCallout(e.x, e.y - 28, 'Spike Rune!', '#a78bfa');
+          addCallout(e.x, e.y - 28, 'Spike Rune!', '#a78bfa');
           addLink(e.x, e.y, target.x, target.y, '#8b5cf6');
           if (hasClassMut('tac_chain')) {
             for (const tr of nemesis.traps) {
@@ -631,10 +680,7 @@ export const nemesisArenaScene = {
           }
           if (hasTeamMut('trap_dash')) {
             const ass = this.targets.find((a) => a.role === 'assassin' && a.hp > 0);
-            if (ass) {
-              ass.x = target.x + 32;
-              ass.y = target.y;
-            }
+            if (ass) { ass.x = target.x + 32; ass.y = target.y; }
           }
         }
       }
@@ -646,9 +692,7 @@ export const nemesisArenaScene = {
 
     for (let i = nemesis.projectiles.length - 1; i >= 0; i--) {
       const pr = nemesis.projectiles[i];
-      pr.x += pr.vx * dt;
-      pr.y += pr.vy * dt;
-      pr.life -= dt;
+      pr.x += pr.vx * dt; pr.y += pr.vy * dt; pr.life -= dt;
       let hit = pr.life <= 0 || pr.x < 0 || pr.x > ARENA_W || pr.y < 0 || pr.y > ARENA_H;
       if (!hit) hit = PILLARS.some((p) => rectCircleHit(p.x, p.y, p.w, p.h, pr.x, pr.y, pr.r));
       if (!hit) hit = Array.from(state.walls.values()).some((w) => !w.passable && Math.hypot(pr.x - w.x, pr.y - w.y) <= w.radius + pr.r);
@@ -658,10 +702,7 @@ export const nemesisArenaScene = {
           hit = true;
           damagePlayer(hitP, pr.dmg, now);
           if (hasTeamMut('hive_focus')) {
-            for (const en of this.targets) {
-              en.focusTargetId = hitP.id;
-              en.focusTimer = 3.0;
-            }
+            for (const en of this.targets) { en.focusTargetId = hitP.id; en.focusTimer = 3.0; }
           }
           emitSparks(pr.x, pr.y, '#f43f5e', 8);
         }
@@ -694,6 +735,27 @@ export const nemesisArenaScene = {
       ctx.strokeStyle = '#334155'; ctx.lineWidth = 2; ctx.stroke();
       ctx.fillStyle = '#64748b'; ctx.font = '700 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText('CHASM', c.x, c.y);
+    }
+
+    for (const f of nemesis.fallingEntities) {
+      const t = Math.max(0, Math.min(1, (now - f.startTime) / f.duration));
+      const fx = f.startX + (f.chasmX - f.startX) * t;
+      const fy = f.startY + (f.chasmY - f.startY) * t;
+      const scale = Math.max(0.1, 1 - t);
+      ctx.save();
+      ctx.translate(fx, fy);
+      ctx.rotate(t * Math.PI * 3);
+      ctx.scale(scale, scale);
+      ctx.fillStyle = f.color;
+      if (f.isPlayer) ctx.fillRect(-PLAYER_SIZE / 2, -PLAYER_SIZE / 2, PLAYER_SIZE, PLAYER_SIZE);
+      else { ctx.beginPath(); ctx.arc(0, 0, 16, 0, Math.PI * 2); ctx.fill(); }
+      ctx.restore();
+
+      const rem = Math.max(0, (f.startTime + f.duration - now) / 1000).toFixed(1);
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = '800 12px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`RESPAWN ${rem}s`, f.safeX, f.safeY - 22);
     }
 
     for (const t of nemesis.traps) {
@@ -763,19 +825,22 @@ export const nemesisArenaScene = {
     ctx.fillText(`ROOMS / NEMESIS ARENA  •  Round ${nemesis.round}  •  Enemy Mutations: ${mutCount}  •  Boons: ${nemesis.boons.length}`, 18, 14);
   },
 
-  serialize() {
+    serialize(now = performance.now()) {
     return {
       round: nemesis.round, awaitingBoon: nemesis.awaitingBoon, pendingClassMut: nemesis.pendingClassMut,
       pendingTeamMut: nemesis.pendingTeamMut, boonChoices: nemesis.boonChoices, boons: nemesis.boons,
       classMuts: nemesis.classMuts, teamMuts: nemesis.teamMuts, traps: nemesis.traps, projectiles: nemesis.projectiles,
+      fallingEntities: nemesis.fallingEntities.map((f) => ({ ...f, age: Math.max(0, now - f.startTime) })),
       targets: this.targets.map((e) => ({ id: e.id, role: e.role, label: e.label, x: e.x, y: e.y, radius: e.radius, color: e.color, hp: e.hp, maxHp: e.maxHp }))
     };
   },
 
-  sync(data) {
+  sync(data, now = performance.now()) {
     if (!data || typeof data !== 'object') return;
     if (typeof data.round === 'number') nemesis.round = data.round;
+    const wasAwaiting = nemesis.awaitingBoon;
     nemesis.awaitingBoon = Boolean(data.awaitingBoon);
+    if (nemesis.awaitingBoon && !wasAwaiting) nemesis.popupRendered = false;
     nemesis.pendingClassMut = data.pendingClassMut || null;
     nemesis.pendingTeamMut = data.pendingTeamMut || null;
     if (Array.isArray(data.boonChoices)) nemesis.boonChoices = data.boonChoices;
@@ -784,9 +849,15 @@ export const nemesisArenaScene = {
     if (Array.isArray(data.teamMuts)) nemesis.teamMuts = data.teamMuts;
     if (Array.isArray(data.traps)) nemesis.traps = data.traps;
     if (Array.isArray(data.projectiles)) nemesis.projectiles = data.projectiles;
+    if (Array.isArray(data.fallingEntities)) {
+      nemesis.fallingEntities = data.fallingEntities.map((f) => ({ ...f, startTime: now - (f.age || 0) }));
+    }
     if (Array.isArray(data.targets)) this.targets = data.targets.map((item) => ({ ...item }));
-    if (nemesis.awaitingBoon) renderVictoryPopup();
-    else hideVictoryPopup();
+    if (nemesis.awaitingBoon) {
+      state.activeSceneId = 'nemesis-arena';
+      renderVictoryPopup();
+    } else {
+      hideVictoryPopup();
+    }
   }
 };
-

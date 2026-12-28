@@ -21,6 +21,7 @@ export function getWorldState() {
       y: p.y,
       angle: p.angle,
       hp: p.hp,
+      maxHp: p.maxHp || 100,
       power: p.power ? {
         fire: Math.round(p.power.fire * 10) / 10,
         water: Math.round(p.power.water * 10) / 10,
@@ -72,7 +73,7 @@ export function getWorldState() {
       radius: w.radius, passable: w.passable, age: Math.max(0, now - w.startTime), duration: w.duration
     })),
     bossHits: Array.from(state.floatingDamage.values(), (hit) => ({
-      id: hit.id, element: hit.element, x: hit.x, y: hit.y, age: Math.max(0, now - hit.startTime)
+      id: hit.id, element: hit.element, amount: hit.amount || 1, x: hit.x, y: hit.y, age: Math.max(0, now - hit.startTime)
     })),
     sceneState: scene.serialize(now)
   };
@@ -88,7 +89,7 @@ function syncBossHits(hits, now) {
     activeIds.add(hit.id);
     if (!state.floatingDamage.has(hit.id)) {
       state.floatingDamage.set(hit.id, {
-        id: hit.id, element: hit.element, x: hit.x, y: hit.y, startTime: now - age, duration: 900
+        id: hit.id, element: hit.element, amount: hit.amount || 1, x: hit.x, y: hit.y, startTime: now - age, duration: 900
       });
     }
   }
@@ -157,6 +158,7 @@ export function applyWorldState(message) {
           local.pushedUntil = now + pushedFor;
         }
         local.hp = remote.hp;
+        local.maxHp = Number.isFinite(remote.maxHp) ? remote.maxHp : 100;
         if (remote.power && typeof remote.power === 'object') {
           if (!local.power) local.power = { fire: 60, water: 60, earth: 60 };
           for (const el of ELEMENT_ORDER) {
@@ -193,6 +195,7 @@ export function applyWorldState(message) {
       name: typeof remote.name === 'string' ? remote.name.trim().slice(0, 16) : '',
       color: PLAYER_COLORS.includes(remote.color) ? remote.color : DEFAULT_PLAYER_COLOR,
       x: remote.x, y: remote.y, angle: remote.angle, hp: remote.hp,
+      maxHp: Number.isFinite(remote.maxHp) ? remote.maxHp : 100,
       deadUntil: deadFor > 0 ? now + deadFor : 0,
       pushedUntil: pushedFor > 0 ? now + pushedFor : 0,
       knockbackVx: Number.isFinite(remote.kbVx) ? remote.kbVx : 0,
