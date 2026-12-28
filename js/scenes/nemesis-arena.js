@@ -2,7 +2,6 @@ import { PLAYER_HIT_RADIUS } from '../config.js';
 import { state } from '../state.js';
 import { resolveSceneObstacleCollisions } from './scene-manager.js';
 import { applyElementStatus } from '../spells/status-effects.js';
-import { send } from '../network/peer-manager.js';
 
 const ARENA_W = 960;
 const ARENA_H = 540;
