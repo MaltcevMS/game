@@ -254,8 +254,12 @@ function ensureVictoryModal() {
 
 function hideVictoryPopup() {
   nemesis.popupRendered = false;
-  if (modalEl) modalEl.hidden = true;
+  if (modalEl) {
+    modal.hidden = false;
+    modal.style.display = 'grid';
+  }
 }
+
 function renderVictoryPopup() {
   const modal = ensureVictoryModal();
   if (!nemesis.awaitingBoon || state.activeSceneId !== 'nemesis-arena') {
