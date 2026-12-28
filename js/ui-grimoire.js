@@ -3,7 +3,7 @@ import { state } from './state.js';
 import { SPELLS, DEFAULT_BINDINGS, getSpellById } from './spells/spell-registry.js';
 import { dom, SLOT_LABELS, applySpellIcon } from './ui-dom.js';
 
-export let draftBindings = { ...state.spellBindings };
+export let draftBindings = { ...DEFAULT_BINDINGS };
 let activeSlot = null;
 
 export function resetDraftBindings(toDefaults = false) {
