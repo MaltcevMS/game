@@ -118,6 +118,7 @@ const BASE_TRAPS = [
 const nemesis = {
   round: 1,
   awaitingBoon: false,
+  popupRendered: false,
   pendingClassMut: null,
   pendingTeamMut: null,
   boonChoices: [],
@@ -210,6 +211,7 @@ function makeEnemy(role, baseName, x, y, hp, radius, speed, color) {
 
 function setupRound(scene) {
   nemesis.awaitingBoon = false;
+  nemesis.popupRendered = false;
   nemesis.projectiles = [];
   nemesis.callouts = [];
   nemesis.links = [];
@@ -251,14 +253,17 @@ function ensureVictoryModal() {
 }
 
 function hideVictoryPopup() {
+  nemesis.popupRendered = false;
   if (modalEl) modalEl.hidden = true;
 }
 function renderVictoryPopup() {
   const modal = ensureVictoryModal();
   if (!nemesis.awaitingBoon || state.activeSceneId !== 'nemesis-arena') {
-    modal.hidden = true;
+    hideVictoryPopup();
     return;
   }
+  if (nemesis.popupRendered && !modal.hidden) return;
+  nemesis.popupRendered = true;
 
   const isClient = Boolean(state.hostConn);
   const mutHtml = [
