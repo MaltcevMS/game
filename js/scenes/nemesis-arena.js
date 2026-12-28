@@ -255,8 +255,8 @@ function ensureVictoryModal() {
 function hideVictoryPopup() {
   nemesis.popupRendered = false;
   if (modalEl) {
-    modal.hidden = false;
-    modal.style.display = 'grid';
+    modalEl.hidden = true;
+    modalEl.style.display = 'none';
   }
 }
 
