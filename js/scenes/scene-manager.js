@@ -14,6 +14,10 @@ import { twinNavesScene } from './twin-naves-room.js';
 import { pressurePlatesScene } from './pressure-plates-room.js';
 import { conductorBossScene } from './conductor-boss-room.js';
 import { greedyWellScene } from './greedy-well-room.js';
+import { galleryScene } from './gallery-room.js';
+import { fuseScene } from './fuse-room.js';
+
+arenaScene.name = 'Lobby';
 
 export const SCENES = [
   arenaScene,
@@ -29,7 +33,9 @@ export const SCENES = [
   twinNavesScene,
   pressurePlatesScene,
   conductorBossScene,
-  greedyWellScene
+  greedyWellScene,
+  galleryScene,
+  fuseScene
 ];
 
 const SCENE_MAP = new Map(SCENES.map((scene) => [scene.id, scene]));
