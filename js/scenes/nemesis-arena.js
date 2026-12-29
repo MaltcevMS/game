@@ -1,7 +1,8 @@
-import { PLAYER_HIT_RADIUS, PLAYER_SIZE } from '../config.js';
+import { PLAYER_HIT_RADIUS, PLAYER_SIZE, ELEMENT_COLORS } from '../config.js';
 import { state } from '../state.js';
 import { resolveSceneObstacleCollisions } from './scene-manager.js';
 import { applyElementStatus } from '../spells/status-effects.js';
+import { destroyIceWallAt } from '../spells/zones-and-terrain.js';
 
 const ARENA_W = 960;
 const ARENA_H = 540;
@@ -170,7 +171,16 @@ function rectCircleHit(rx, ry, rw, rh, cx, cy, cr) {
   return (dx - hw) ** 2 + (dy - hh) ** 2 <= cr * cr;
 }
 
-function resolveRectCollisions(ent, radius) {
+function getChasmContainingCenter(x, y, pad = 0) {
+  for (const c of CHASMS) {
+    if (Math.abs(x - c.x) <= c.w / 2 + pad && Math.abs(y - c.y) <= c.h / 2 + pad) {
+      return c;
+    }
+  }
+  return null;
+}
+
+function resolveRectCollisions(ent, radius, avoidChasms = false) {
   ent.x = Math.max(radius + 8, Math.min(ARENA_W - radius - 8, ent.x));
   ent.y = Math.max(radius + 8, Math.min(ARENA_H - radius - 8, ent.y));
   for (const p of PILLARS) {
@@ -183,6 +193,32 @@ function resolveRectCollisions(ent, radius) {
       else ent.y += dy >= 0 ? oy : -oy;
     }
   }
+  if (avoidChasms) {
+    for (const c of CHASMS) {
+      if (rectCircleHit(c.x, c.y, c.w + 10, c.h + 10, ent.x, ent.y, radius)) {
+        const dx = ent.x - c.x;
+        const dy = ent.y - c.y;
+        const ox = ((c.w + 10) / 2 + radius) - Math.abs(dx);
+        const oy = ((c.h + 10) / 2 + radius) - Math.abs(dy);
+        if (ox < oy) ent.x += dx >= 0 ? ox : -ox;
+        else ent.y += dy >= 0 ? oy : -oy;
+      }
+    }
+  }
+}
+
+function spawnEnemyFireball(x, y, angle, speed, dmg, life) {
+  nemesis.projectiles.push({
+    x,
+    y,
+    vx: Math.cos(angle) * speed,
+    vy: Math.sin(angle) * speed,
+    r: 6.5,
+    dmg,
+    life,
+    element: 'fire',
+    trail: [{ x, y }]
+  });
 }
 
 function makeEnemy(role, baseName, x, y, hp, radius, speed, color) {
@@ -229,6 +265,7 @@ function setupRound(scene) {
     p.x = spawn.x;
     p.y = spawn.y;
     p.hp = maxHp;
+    p.maxHp = maxHp;
     p.deadUntil = 0;
     p.petrifiedUntil = 0;
     p.knockbackVx = 0;
@@ -257,17 +294,12 @@ function ensureVictoryModal() {
 
 function hideVictoryPopup() {
   nemesis.popupRendered = false;
-  if (modalEl) {
-    modalEl.hidden = true;
-    modalEl.style.display = 'none';
-  }
+  if (modalEl) { modalEl.hidden = true; modalEl.style.display = 'none'; }
 }
+
 function renderVictoryPopup() {
   const modal = ensureVictoryModal();
-  if (!nemesis.awaitingBoon || state.activeSceneId !== 'nemesis-arena') {
-    hideVictoryPopup();
-    return;
-  }
+  if (!nemesis.awaitingBoon || state.activeSceneId !== 'nemesis-arena') { hideVictoryPopup(); return; }
   if (nemesis.popupRendered && !modal.hidden) return;
   nemesis.popupRendered = true;
 
@@ -338,21 +370,10 @@ function triggerVictoryState() {
   nemesis.popupRendered = false;
   nemesis.pendingClassMut = null;
   nemesis.pendingTeamMut = null;
-
   const freeClass = CLASS_MUTS.filter((m) => !hasClassMut(m.id));
-  if (freeClass.length) {
-    const picked = freeClass[Math.floor(Math.random() * freeClass.length)];
-    nemesis.classMuts.push(picked);
-    nemesis.pendingClassMut = picked;
-  }
-
+  if (freeClass.length) { const p = freeClass[Math.floor(Math.random() * freeClass.length)]; nemesis.classMuts.push(p); nemesis.pendingClassMut = p; }
   const freeTeam = TEAM_MUTS.filter((m) => !hasTeamMut(m.id));
-  if (freeTeam.length) {
-    const picked = freeTeam[Math.floor(Math.random() * freeTeam.length)];
-    nemesis.teamMuts.push(picked);
-    nemesis.pendingTeamMut = picked;
-  }
-
+  if (freeTeam.length) { const p = freeTeam[Math.floor(Math.random() * freeTeam.length)]; nemesis.teamMuts.push(p); nemesis.pendingTeamMut = p; }
   const pool = BOONS.filter((b) => !hasBoon(b.id));
   const source = pool.length >= 3 ? pool : BOONS;
   nemesis.boonChoices = [...source].sort(() => Math.random() - 0.5).slice(0, 3);
@@ -360,79 +381,83 @@ function triggerVictoryState() {
 }
 
 function damagePlayer(player, amount, now, label = null) {
-  if (!player || player.deadUntil > now) return;
-  if (state.shields.has(player.id)) return;
+  if (!player || player.deadUntil > now || state.shields.has(player.id)) return;
   const incoming = hasBoon('glass_cannon') ? Math.round(amount * 1.5) : amount;
   player.hp = Math.max(0, (player.hp ?? getPlayerMaxHp()) - incoming);
   player.hitUntil = now + 200;
   if (label) addCallout(player.x, player.y - 24, label, '#fca5a5');
-  if (player.hp <= 0) {
-    player.deadUntil = now + 3500;
-  }
+  if (player.hp <= 0) player.deadUntil = now + 3500;
 }
 
 function startChasmFall(ent, chasm, isPlayer, now) {
-  const safeX = ent.x < chasm.x ? chasm.x - chasm.w / 2 - 28 : chasm.x + chasm.w / 2 + 28;
-  const safeY = ent.y;
-  nemesis.fallingEntities.push({
-    id: ent.id,
-    isPlayer,
-    startX: ent.x,
-    startY: ent.y,
-    chasmX: chasm.x,
-    chasmY: chasm.y,
-    safeX,
-    safeY,
-    color: ent.color || '#38bdf8',
-    startTime: now,
-    duration: 750
-  });
-  ent.x = safeX;
-  ent.y = safeY;
-  ent.knockbackVx = 0;
-  ent.knockbackVy = 0;
-  ent.petrifiedUntil = Math.max(ent.petrifiedUntil || 0, now + 750);
+  const spawn = nemesisArenaScene.getSpawnPoint(0);
+  const safeX = isPlayer ? spawn.x : (ent.x < chasm.x ? chasm.x - chasm.w / 2 - 34 : chasm.x + chasm.w / 2 + 34);
+  const safeY = isPlayer ? spawn.y : ent.y;
+  nemesis.fallingEntities.push({ id: ent.id, isPlayer, startX: ent.x, startY: ent.y, chasmX: chasm.x, chasmY: chasm.y, safeX, safeY, color: ent.color || '#38bdf8', startTime: now, duration: 900 });
+  ent.x = safeX; ent.y = safeY; ent.knockbackVx = 0; ent.knockbackVy = 0;
   emitSparks(chasm.x, chasm.y, '#38bdf8', 16);
-
-  if (isPlayer) {
-    damagePlayer(ent, 25, now, 'Chasm Fall! -25');
-  } else {
-    ent.hp = Math.max(0, ent.hp - 10);
-    ent.hitUntil = now + 750;
-    addCallout(chasm.x, chasm.y - 28, 'Chasm Fall! -10', '#38bdf8');
-  }
+  if (isPlayer) { ent.deadUntil = now + 900; ent.hp = getPlayerMaxHp(); addCallout(chasm.x, chasm.y - 28, 'Fell into Chasm!', '#38bdf8'); }
+  else { ent.hp = 0; addCallout(chasm.x, chasm.y - 28, 'Chasm Fall! Defeated', '#38bdf8'); }
 }
 
 function applyChasmCheck(ent, isPlayer, now) {
   if (nemesis.fallingEntities.some((f) => f.id === ent.id)) return;
-  const hitR = isPlayer ? PLAYER_HIT_RADIUS * 0.6 : (ent.radius || 15) * 0.6;
-  for (const c of CHASMS) {
-    if (rectCircleHit(c.x, c.y, c.w - 6, c.h - 6, ent.x, ent.y, hitR)) {
-      startChasmFall(ent, c, isPlayer, now);
-      return;
-    }
-  }
+  const chasm = getChasmContainingCenter(ent.x, ent.y, 0);
+  if (chasm) startChasmFall(ent, chasm, isPlayer, now);
 }
 
 function computeSteerAngle(bot, tx, ty) {
   let ang = Math.atan2(ty - bot.y, tx - bot.x);
-  const probeX = bot.x + Math.cos(ang) * 46;
-  const probeY = bot.y + Math.sin(ang) * 46;
+  const probeX = bot.x + Math.cos(ang) * 58;
+  const probeY = bot.y + Math.sin(ang) * 58;
   let blocked = false;
-
-  for (const p of PILLARS) {
-    if (rectCircleHit(p.x, p.y, p.w + 18, p.h + 18, probeX, probeY, bot.radius)) blocked = true;
-  }
-  for (const w of state.walls.values()) {
-    if (!w.passable && Math.hypot(probeX - w.x, probeY - w.y) <= w.radius + bot.radius + 14) blocked = true;
-  }
-  for (const c of CHASMS) {
-    if (rectCircleHit(c.x, c.y, c.w + 16, c.h + 16, probeX, probeY, bot.radius)) blocked = true;
-  }
-
-  if (blocked) ang += (bot.y < ARENA_H / 2 ? 1 : -1) * 1.18;
+  for (const p of PILLARS) if (rectCircleHit(p.x, p.y, p.w + 22, p.h + 22, probeX, probeY, bot.radius)) blocked = true;
+  for (const w of state.walls.values()) if (!w.passable && Math.hypot(probeX - w.x, probeY - w.y) <= w.radius + bot.radius + 16) blocked = true;
+  for (const c of CHASMS) if (rectCircleHit(c.x, c.y, c.w + 34, c.h + 34, probeX, probeY, bot.radius)) blocked = true;
+  if (blocked) ang += (bot.y < ARENA_H / 2 ? 1 : -1) * 1.35;
   return ang;
 }
+
+
+function handleEnemyFireballWallInteractions(pr, now) {
+  // Check Ice Walls (Water) & Green Walls (Earth)
+  for (const [wallId, w] of state.walls) {
+    if (Math.hypot(pr.x - w.x, pr.y - w.y) > w.radius + pr.r) continue;
+    if (w.element === 'water') {
+      destroyIceWallAt(w.x, w.y, pr.r + 4);
+      emitSparks(w.x, w.y, '#38bdf8', 10);
+      return true;
+    }
+    if (w.element === 'earth') {
+      w.ignitedUntil = now + 2600;
+      w.fireHits = (w.fireHits || 0) + 1;
+      emitSparks(w.x, w.y, '#f97316', 10);
+      if (w.fireHits >= 2) {
+        const idx = nemesisArenaScene.obstacles.indexOf(w.obstacleRef);
+        if (idx !== -1) nemesisArenaScene.obstacles.splice(idx, 1);
+        state.walls.delete(wallId);
+        addCallout(w.x, w.y - 18, 'Wall Burned!', '#fb923c');
+      }
+      return true;
+    }
+  }
+
+  // Check Player Shields (especially Fire Shield blocking enemy fire)
+  for (const [ownerId, shield] of state.shields) {
+    const owner = state.players.get(ownerId);
+    if (!owner || owner.deadUntil > now) continue;
+    if (Math.hypot(pr.x - owner.x, pr.y - owner.y) <= 56 + pr.r) {
+      emitSparks(pr.x, pr.y, ELEMENT_COLORS[shield.element] || '#f97316', 10);
+      if (shield.element === 'fire') {
+        addCallout(owner.x, owner.y - 28, 'Fire Absorbed!', '#fb923c');
+      }
+      return true;
+    }
+  }
+
+  return false;
+}
+
 export const nemesisArenaScene = {
   id: 'nemesis-arena',
   name: 'Nemesis Arena',
@@ -528,7 +553,17 @@ export const nemesisArenaScene = {
     }
 
     const maxHp = getPlayerMaxHp();
+    let pIdx = 0;
     for (const p of state.players.values()) {
+      if (p.deadUntil > 0 && now >= p.deadUntil) {
+        const sp = this.getSpawnPoint(pIdx);
+        p.x = sp.x;
+        p.y = sp.y;
+        p.hp = maxHp;
+        p.deadUntil = 0;
+        p.petrifiedUntil = 0;
+      }
+      pIdx++;
       if (p.hp > maxHp) p.hp = maxHp;
       if (hasBoon('unstable_mana') && p.power) {
         p.power.fire = Math.min(100, p.power.fire + 6 * dt);
@@ -553,18 +588,18 @@ export const nemesisArenaScene = {
         }
       }
       if (hasBoon('heavy_cloak')) { p.knockbackVx = 0; p.knockbackVy = 0; }
-      resolveRectCollisions(p, PLAYER_HIT_RADIUS);
+      resolveRectCollisions(p, PLAYER_HIT_RADIUS, false);
       applyChasmCheck(p, true, now);
     }
 
     const alivePlayers = Array.from(state.players.values()).filter((p) => !(p.deadUntil > now));
-    if (alivePlayers.length === 0 && state.players.size > 0) {
+    if (alivePlayers.length === 0 && state.players.size > 0 && nemesis.fallingEntities.length === 0) {
       nemesis.round = 1; nemesis.boons = []; nemesis.classMuts = []; nemesis.teamMuts = [];
       setupRound(this);
       return;
     }
 
-    for (let i = nemesis.traps.length - 1; i >= 0; i--) {
+        for (let i = nemesis.traps.length - 1; i >= 0; i--) {
       const t = nemesis.traps[i];
       if (t.temp !== undefined) { t.temp -= dt; if (t.temp <= 0) { nemesis.traps.splice(i, 1); continue; } }
       else { t.timer = (t.timer + dt) % 4.0; t.active = t.timer > 2.5; }
@@ -578,18 +613,13 @@ export const nemesisArenaScene = {
       }
     }
 
-    for (let i = nemesis.callouts.length - 1; i >= 0; i--) {
-      nemesis.callouts[i].y -= 14 * dt; nemesis.callouts[i].life -= dt;
-      if (nemesis.callouts[i].life <= 0) nemesis.callouts.splice(i, 1);
-    }
-    for (let i = nemesis.links.length - 1; i >= 0; i--) {
-      nemesis.links[i].life -= dt;
-      if (nemesis.links[i].life <= 0) nemesis.links.splice(i, 1);
-    }
+    for (let i = nemesis.callouts.length - 1; i >= 0; i--) { nemesis.callouts[i].y -= 14 * dt; nemesis.callouts[i].life -= dt; if (nemesis.callouts[i].life <= 0) nemesis.callouts.splice(i, 1); }
+    for (let i = nemesis.links.length - 1; i >= 0; i--) { nemesis.links[i].life -= dt; if (nemesis.links[i].life <= 0) nemesis.links.splice(i, 1); }
 
     const tankAlive = this.targets.some((e) => e.role === 'tank' && e.hp > 0);
     for (const e of this.targets) {
-      if (Math.hypot(e.knockbackVx || 0, e.knockbackVy || 0) > 120) {
+      const beingKnockedBack = Math.hypot(e.knockbackVx || 0, e.knockbackVy || 0) > 120;
+      if (beingKnockedBack) {
         for (const w of state.walls.values()) {
           if (w.element === 'water' && Math.hypot(e.x - w.x, e.y - w.y) <= e.radius + w.radius + 10) {
             e.hp = Math.max(0, e.hp - 5); e.knockbackVx = 0; e.knockbackVy = 0;
@@ -602,12 +632,7 @@ export const nemesisArenaScene = {
       e.cd1 -= dt; e.cd2 -= dt;
 
       let target = alivePlayers.reduce((a, b) => (Math.hypot(a.x - e.x, a.y - e.y) < Math.hypot(b.x - e.x, b.y - e.y) ? a : b));
-      if (e.focusTimer > 0 && e.focusTargetId) {
-        e.focusTimer -= dt;
-        const focused = alivePlayers.find((p) => p.id === e.focusTargetId);
-        if (focused) target = focused;
-      }
-
+      if (e.focusTimer > 0 && e.focusTargetId) { e.focusTimer -= dt; const focused = alivePlayers.find((p) => p.id === e.focusTargetId); if (focused) target = focused; }
       const dist = Math.hypot(target.x - e.x, target.y - e.y);
       const spd = e.speed * ((e.statuses?.slowUntil || 0) > now ? 0.5 : 1);
 
@@ -615,17 +640,15 @@ export const nemesisArenaScene = {
         const ang = computeSteerAngle(e, target.x, target.y);
         e.x += Math.cos(ang) * spd * dt; e.y += Math.sin(ang) * spd * dt;
         if (e.cd1 <= 0 && dist < 185) {
-          e.cd1 = 3.2; e.x += Math.cos(ang) * 52; e.y += Math.sin(ang) * 52;
+          e.cd1 = 3.2;
+          const dashX = e.x + Math.cos(ang) * 52, dashY = e.y + Math.sin(ang) * 52;
+          if (!getChasmContainingCenter(dashX, dashY, 18)) { e.x = dashX; e.y = dashY; }
           if (hasClassMut('tank_magnet') && !hasBoon('heavy_cloak')) {
             const pull = hasBoon('glass_cannon') ? 92 : 52;
             target.x -= Math.cos(ang) * pull; target.y -= Math.sin(ang) * pull;
-            addCallout(e.x, e.y - 28, 'Magnetic Grasp!', '#93c5fd');
-            addLink(e.x, e.y, target.x, target.y, '#60a5fa');
+            addCallout(e.x, e.y - 28, 'Magnetic Grasp!', '#93c5fd'); addLink(e.x, e.y, target.x, target.y, '#60a5fa');
           } else if (dist < 75) {
-            if (!hasBoon('heavy_cloak')) {
-              const kb = hasBoon('glass_cannon') ? 95 : 48;
-              target.x += Math.cos(ang) * kb; target.y += Math.sin(ang) * kb;
-            }
+            if (!hasBoon('heavy_cloak')) { const kb = hasBoon('glass_cannon') ? 95 : 48; target.x += Math.cos(ang) * kb; target.y += Math.sin(ang) * kb; }
             damagePlayer(target, 12, now, 'Shield Bash! -12');
           }
         }
@@ -641,15 +664,15 @@ export const nemesisArenaScene = {
           const panic = (!tankAlive && hasTeamMut('phalanx')) ? (Math.random() - 0.5) * 0.45 : 0;
           const angles = hasClassMut('art_fan') ? [baseA - 0.22, baseA, baseA + 0.22] : [baseA + panic];
           if (hasClassMut('art_fan')) addCallout(e.x, e.y - 28, 'Fan Volley!', '#fda4af');
-          for (const a of angles) nemesis.projectiles.push({ x: e.x, y: e.y, vx: Math.cos(a) * 335, vy: Math.sin(a) * 335, r: 6, dmg: 14, life: 2.3 });
+          for (const a of angles) spawnEnemyFireball(e.x, e.y, a, 335, 14, 2.3);
         }
       } else if (e.role === 'assassin') {
         const ang = computeSteerAngle(e, target.x, target.y + (e.y < target.y ? -36 : 36));
         e.x += Math.cos(ang) * spd * dt; e.y += Math.sin(ang) * spd * dt;
         if (e.cd1 <= 0 && dist < 245) {
           e.cd1 = 4.0;
-          e.x = target.x + (Math.random() > 0.5 ? 38 : -38);
-          e.y = target.y + (Math.random() > 0.5 ? 38 : -38);
+          const bx = target.x + (Math.random() > 0.5 ? 38 : -38), by = target.y + (Math.random() > 0.5 ? 38 : -38);
+          if (!getChasmContainingCenter(bx, by, 14)) { e.x = bx; e.y = by; }
           damagePlayer(target, 14, now, hasClassMut('ass_mine') ? 'Shadow Mine! -14' : 'Shadow Strike! -14');
           if (hasClassMut('ass_mine')) nemesis.traps.push({ x: target.x, y: target.y, w: 48, h: 48, type: 'spikes', timer: 0, active: true, temp: 3.2 });
         }
@@ -658,34 +681,18 @@ export const nemesisArenaScene = {
         const gx = dist < 250 ? e.x + (e.x - target.x) : target.x;
         const gy = dist < 250 ? e.y + (e.y - target.y) : target.y;
         const ang = computeSteerAngle(e, gx, gy);
-        e.x += Math.cos(ang) * spd * dt;
-        e.y += Math.sin(ang) * spd * dt;
-        if (e.cd1 <= 0) {
-          e.cd1 = solo ? 1.55 : 2.5;
-          const a = Math.atan2(target.y - e.y, target.x - e.x);
-          nemesis.projectiles.push({ x: e.x, y: e.y, vx: Math.cos(a) * 370, vy: Math.sin(a) * 370, r: 6, dmg: 13, life: 1.9 });
-        }
+        e.x += Math.cos(ang) * spd * dt; e.y += Math.sin(ang) * spd * dt;
+        if (e.cd1 <= 0) { e.cd1 = solo ? 1.55 : 2.5; spawnEnemyFireball(e.x, e.y, Math.atan2(target.y - e.y, target.x - e.x), 370, 13, 1.9); }
         if (e.cd2 <= 0) {
           e.cd2 = 4.2;
           nemesis.traps.push({ x: target.x, y: target.y, w: 50, h: 50, type: 'spikes', timer: 0, active: true, temp: 3.4 });
-          addCallout(e.x, e.y - 28, 'Spike Rune!', '#a78bfa');
-          addLink(e.x, e.y, target.x, target.y, '#8b5cf6');
-          if (hasClassMut('tac_chain')) {
-            for (const tr of nemesis.traps) {
-              if (Math.hypot(tr.x - target.x, tr.y - target.y) < 260) {
-                tr.timer = 2.6;
-                tr.active = true;
-              }
-            }
-          }
-          if (hasTeamMut('trap_dash')) {
-            const ass = this.targets.find((a) => a.role === 'assassin' && a.hp > 0);
-            if (ass) { ass.x = target.x + 32; ass.y = target.y; }
-          }
+          addCallout(e.x, e.y - 28, 'Spike Rune!', '#a78bfa'); addLink(e.x, e.y, target.x, target.y, '#8b5cf6');
+          if (hasClassMut('tac_chain')) for (const tr of nemesis.traps) if (Math.hypot(tr.x - target.x, tr.y - target.y) < 260) { tr.timer = 2.6; tr.active = true; }
+          if (hasTeamMut('trap_dash')) { const ass = this.targets.find((a) => a.role === 'assassin' && a.hp > 0); if (ass && !getChasmContainingCenter(target.x + 32, target.y, 14)) { ass.x = target.x + 32; ass.y = target.y; } }
         }
       }
 
-      resolveRectCollisions(e, e.radius);
+      resolveRectCollisions(e, e.radius, !beingKnockedBack);
       resolveSceneObstacleCollisions(e, e.radius);
       applyChasmCheck(e, false, now);
     }
@@ -693,37 +700,33 @@ export const nemesisArenaScene = {
     for (let i = nemesis.projectiles.length - 1; i >= 0; i--) {
       const pr = nemesis.projectiles[i];
       pr.x += pr.vx * dt; pr.y += pr.vy * dt; pr.life -= dt;
+      if (!Array.isArray(pr.trail)) pr.trail = [];
+      pr.trail.push({ x: pr.x, y: pr.y });
+      if (pr.trail.length > 14) pr.trail.shift();
+
       let hit = pr.life <= 0 || pr.x < 0 || pr.x > ARENA_W || pr.y < 0 || pr.y > ARENA_H;
       if (!hit) hit = PILLARS.some((p) => rectCircleHit(p.x, p.y, p.w, p.h, pr.x, pr.y, pr.r));
-      if (!hit) hit = Array.from(state.walls.values()).some((w) => !w.passable && Math.hypot(pr.x - w.x, pr.y - w.y) <= w.radius + pr.r);
+      if (!hit) hit = handleEnemyFireballWallInteractions(pr, now);
       if (!hit) {
         const hitP = alivePlayers.find((p) => Math.hypot(p.x - pr.x, p.y - pr.y) <= PLAYER_HIT_RADIUS + pr.r);
         if (hitP) {
-          hit = true;
-          damagePlayer(hitP, pr.dmg, now);
-          if (hasTeamMut('hive_focus')) {
-            for (const en of this.targets) { en.focusTargetId = hitP.id; en.focusTimer = 3.0; }
-          }
-          emitSparks(pr.x, pr.y, '#f43f5e', 8);
+          hit = true; damagePlayer(hitP, pr.dmg, now); applyElementStatus(hitP, 'fire', now, { burnMs: 1800 });
+          if (hasTeamMut('hive_focus')) for (const en of this.targets) { en.focusTargetId = hitP.id; en.focusTimer = 3.0; }
+          emitSparks(pr.x, pr.y, '#f97316', 8);
         }
       }
       if (hit) nemesis.projectiles.splice(i, 1);
     }
 
     for (let i = this.targets.length - 1; i >= 0; i--) {
-      if (this.targets[i].hp <= 0) {
-        emitSparks(this.targets[i].x, this.targets[i].y, this.targets[i].color, 16);
-        this.targets.splice(i, 1);
-      }
+      if (this.targets[i].hp <= 0) { emitSparks(this.targets[i].x, this.targets[i].y, this.targets[i].color, 16); this.targets.splice(i, 1); }
     }
-
     if (this.targets.length === 0 && !nemesis.awaitingBoon) triggerVictoryState();
   },
+
   drawFloor(ctx, now) {
-    ctx.fillStyle = '#131722';
-    ctx.fillRect(0, 0, this.width, this.height);
-    ctx.strokeStyle = '#1b2030';
-    ctx.lineWidth = 1;
+    ctx.fillStyle = '#131722'; ctx.fillRect(0, 0, this.width, this.height);
+    ctx.strokeStyle = '#1b2030'; ctx.lineWidth = 1;
     for (let x = 0; x < this.width; x += 45) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, this.height); ctx.stroke(); }
     for (let y = 0; y < this.height; y += 45) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(this.width, y); ctx.stroke(); }
 
@@ -731,30 +734,21 @@ export const nemesisArenaScene = {
 
     for (const c of CHASMS) {
       roundBox(c.x, c.y, c.w, c.h, 10);
-      ctx.fillStyle = '#07090e'; ctx.fill();
-      ctx.strokeStyle = '#334155'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = '#07090e'; ctx.fill(); ctx.strokeStyle = '#334155'; ctx.lineWidth = 2; ctx.stroke();
       ctx.fillStyle = '#64748b'; ctx.font = '700 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText('CHASM', c.x, c.y);
     }
 
     for (const f of nemesis.fallingEntities) {
       const t = Math.max(0, Math.min(1, (now - f.startTime) / f.duration));
-      const fx = f.startX + (f.chasmX - f.startX) * t;
-      const fy = f.startY + (f.chasmY - f.startY) * t;
+      const fx = f.startX + (f.chasmX - f.startX) * t, fy = f.startY + (f.chasmY - f.startY) * t;
       const scale = Math.max(0.1, 1 - t);
-      ctx.save();
-      ctx.translate(fx, fy);
-      ctx.rotate(t * Math.PI * 3);
-      ctx.scale(scale, scale);
-      ctx.fillStyle = f.color;
+      ctx.save(); ctx.translate(fx, fy); ctx.rotate(t * Math.PI * 3); ctx.scale(scale, scale); ctx.fillStyle = f.color;
       if (f.isPlayer) ctx.fillRect(-PLAYER_SIZE / 2, -PLAYER_SIZE / 2, PLAYER_SIZE, PLAYER_SIZE);
       else { ctx.beginPath(); ctx.arc(0, 0, 16, 0, Math.PI * 2); ctx.fill(); }
       ctx.restore();
-
       const rem = Math.max(0, (f.startTime + f.duration - now) / 1000).toFixed(1);
-      ctx.fillStyle = '#38bdf8';
-      ctx.font = '800 12px system-ui, sans-serif';
-      ctx.textAlign = 'center';
+      ctx.fillStyle = '#38bdf8'; ctx.font = '800 12px system-ui, sans-serif'; ctx.textAlign = 'center';
       ctx.fillText(`RESPAWN ${rem}s`, f.safeX, f.safeY - 22);
     }
 
@@ -777,6 +771,19 @@ export const nemesisArenaScene = {
       roundBox(p.x, p.y, p.w, p.h, 10);
       ctx.fillStyle = '#262f42'; ctx.fill();
       ctx.strokeStyle = '#475569'; ctx.lineWidth = 2; ctx.stroke();
+    }
+
+    for (const w of state.walls.values()) {
+      if (w.element === 'earth' && (w.ignitedUntil || 0) > now) {
+        ctx.save();
+        ctx.strokeStyle = '#f97316';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.arc(w.x, w.y, w.radius + 4, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     for (const ln of nemesis.links) {
@@ -804,8 +811,33 @@ export const nemesisArenaScene = {
     }
 
     for (const pr of nemesis.projectiles) {
-      ctx.beginPath(); ctx.arc(pr.x, pr.y, pr.r, 0, Math.PI * 2); ctx.fillStyle = '#fb7185'; ctx.fill();
+      const trail = pr.trail || [];
+      if (trail.length > 1) {
+        for (let i = 1; i < trail.length; i++) {
+          const ratio = i / trail.length;
+          ctx.save();
+          ctx.globalAlpha = ratio * 0.55;
+          ctx.strokeStyle = ELEMENT_COLORS.fire;
+          ctx.lineWidth = 10 * ratio;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(trail[i - 1].x, trail[i - 1].y);
+          ctx.lineTo(trail[i].x, trail[i].y);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+      ctx.save();
+      ctx.fillStyle = ELEMENT_COLORS.fire;
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(pr.x, pr.y, pr.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
     }
+
     for (const c of nemesis.callouts) {
       ctx.fillStyle = c.color; ctx.font = 'bold 11.5px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(c.text, c.x, c.y);
     }
@@ -825,7 +857,7 @@ export const nemesisArenaScene = {
     ctx.fillText(`ROOMS / NEMESIS ARENA  •  Round ${nemesis.round}  •  Enemy Mutations: ${mutCount}  •  Boons: ${nemesis.boons.length}`, 18, 14);
   },
 
-    serialize(now = performance.now()) {
+  serialize(now = performance.now()) {
     return {
       round: nemesis.round, awaitingBoon: nemesis.awaitingBoon, pendingClassMut: nemesis.pendingClassMut,
       pendingTeamMut: nemesis.pendingTeamMut, boonChoices: nemesis.boonChoices, boons: nemesis.boons,
