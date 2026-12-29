@@ -536,7 +536,7 @@ export const nemesisArenaScene = {
     return { dealt };
   },
 
-  update(now) {
+    update(now) {
     if (nemesis.traps.length === 0 && !nemesis.awaitingBoon && this.targets.length === 0) this.onEnter(now);
     if (state.activeSceneId !== 'nemesis-arena') { hideVictoryPopup(); return; }
 
@@ -557,11 +557,7 @@ export const nemesisArenaScene = {
     for (const p of state.players.values()) {
       if (p.deadUntil > 0 && now >= p.deadUntil) {
         const sp = this.getSpawnPoint(pIdx);
-        p.x = sp.x;
-        p.y = sp.y;
-        p.hp = maxHp;
-        p.deadUntil = 0;
-        p.petrifiedUntil = 0;
+        p.x = sp.x; p.y = sp.y; p.hp = maxHp; p.deadUntil = 0; p.petrifiedUntil = 0;
       }
       pIdx++;
       if (p.hp > maxHp) p.hp = maxHp;
@@ -574,18 +570,10 @@ export const nemesisArenaScene = {
         const latestCast = Math.max(p.lastAoeAt || 0, p.lastWallAt || 0, p.lastBlinkAt || 0, p.lastBuffAt || 0);
         if ((p.lastSpellTrapCheckAt || 0) < latestCast) { p.lastSpellTrapCheckAt = now; castTriggered = true; }
         for (const arc of state.arcProjectiles.values()) {
-          if (arc.ownerId === p.id && !nemesis.seenArcIds.has(arc.id)) {
-            nemesis.seenArcIds.add(arc.id);
-            castTriggered = true;
-          }
+          if (arc.ownerId === p.id && !nemesis.seenArcIds.has(arc.id)) { nemesis.seenArcIds.add(arc.id); castTriggered = true; }
         }
-        if ((p.isBeaming || p.activeCharge) && now - (p.lastChannelTrapAt || 0) > 1200) {
-          p.lastChannelTrapAt = now;
-          castTriggered = true;
-        }
-        if (castTriggered && Math.random() < 0.25) {
-          nemesis.traps.push({ x: p.x, y: p.y, w: 46, h: 46, type: 'fire', timer: 0, active: true, temp: 3.2 });
-        }
+        if ((p.isBeaming || p.activeCharge) && now - (p.lastChannelTrapAt || 0) > 1200) { p.lastChannelTrapAt = now; castTriggered = true; }
+        if (castTriggered && Math.random() < 0.25) nemesis.traps.push({ x: p.x, y: p.y, w: 46, h: 46, type: 'fire', timer: 0, active: true, temp: 3.2 });
       }
       if (hasBoon('heavy_cloak')) { p.knockbackVx = 0; p.knockbackVy = 0; }
       resolveRectCollisions(p, PLAYER_HIT_RADIUS, false);
@@ -599,17 +587,13 @@ export const nemesisArenaScene = {
       return;
     }
 
-        for (let i = nemesis.traps.length - 1; i >= 0; i--) {
+    for (let i = nemesis.traps.length - 1; i >= 0; i--) {
       const t = nemesis.traps[i];
       if (t.temp !== undefined) { t.temp -= dt; if (t.temp <= 0) { nemesis.traps.splice(i, 1); continue; } }
       else { t.timer = (t.timer + dt) % 4.0; t.active = t.timer > 2.5; }
       if (t.active) {
         const trapMult = hasBoon('elemental_core') ? 1.5 : 1;
         for (const p of alivePlayers) if (rectCircleHit(t.x, t.y, t.w, t.h, p.x, p.y, PLAYER_HIT_RADIUS)) damagePlayer(p, 16 * trapMult * dt, now);
-        for (const e of this.targets) {
-          if (e.role === 'tactician' && !hasClassMut('tac_chain')) continue;
-          if (rectCircleHit(t.x, t.y, t.w, t.h, e.x, e.y, e.radius)) e.hp = Math.max(0, e.hp - 4 * dt);
-        }
       }
     }
 
@@ -687,7 +671,10 @@ export const nemesisArenaScene = {
           e.cd2 = 4.2;
           nemesis.traps.push({ x: target.x, y: target.y, w: 50, h: 50, type: 'spikes', timer: 0, active: true, temp: 3.4 });
           addCallout(e.x, e.y - 28, 'Spike Rune!', '#a78bfa'); addLink(e.x, e.y, target.x, target.y, '#8b5cf6');
-          if (hasClassMut('tac_chain')) for (const tr of nemesis.traps) if (Math.hypot(tr.x - target.x, tr.y - target.y) < 260) { tr.timer = 2.6; tr.active = true; }
+          if (hasClassMut('tac_chain')) {
+            e.cd2 = 5.7;
+            for (const tr of nemesis.traps) if (Math.hypot(tr.x - target.x, tr.y - target.y) < 260) { tr.timer = 2.6; tr.active = true; }
+          }
           if (hasTeamMut('trap_dash')) { const ass = this.targets.find((a) => a.role === 'assassin' && a.hp > 0); if (ass && !getChasmContainingCenter(target.x + 32, target.y, 14)) { ass.x = target.x + 32; ass.y = target.y; } }
         }
       }
@@ -723,6 +710,7 @@ export const nemesisArenaScene = {
     }
     if (this.targets.length === 0 && !nemesis.awaitingBoon) triggerVictoryState();
   },
+
 
   drawFloor(ctx, now) {
     ctx.fillStyle = '#131722'; ctx.fillRect(0, 0, this.width, this.height);
