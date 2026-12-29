@@ -375,6 +375,19 @@ window.addEventListener('keydown', (e) => {
 
 window.addEventListener('pointerdown', (e) => {
   if (state.activeSceneId !== 'nemesis-arena' || codexOpen || nemesis.awaitingBoon) return;
+  const canvas = document.querySelector('canvas');
+  if (!canvas) return;
+  const r = canvas.getBoundingClientRect();
+  const cx = ((e.clientX - r.left) * canvas.width) / r.width;
+  const cy = ((e.clientY - r.top) * canvas.height) / r.height;
+  if (cx >= 18 && cx <= 130 && cy >= 38 && cy <= 64) {
+    e.stopImmediatePropagation();
+    setNemesisCodexOpen(true);
+  }
+}, true);
+
+window.addEventListener('pointerdown', (e) => {
+  if (state.activeSceneId !== 'nemesis-arena' || codexOpen || nemesis.awaitingBoon) return;
   const canvas = document.getElementById('arena');
   if (!canvas) return;
   const r = canvas.getBoundingClientRect();
@@ -949,9 +962,29 @@ export const nemesisArenaScene = {
 
   drawHud(ctx) {
     const mutCount = nemesis.classMuts.length + nemesis.teamMuts.length;
-    ctx.fillStyle = '#fbbf24'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.font = '700 15px system-ui, sans-serif';
+    ctx.fillStyle = '#fbbf24';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.font = '700 15px system-ui, sans-serif';
     ctx.fillText(`ROOMS / NEMESIS ARENA  •  Round ${nemesis.round}  •  Enemy Mutations: ${mutCount}  •  Boons: ${nemesis.boons.length}`, 18, 14);
+
+    // Clickable Codex button (top-left, under HUD text)
+    ctx.save();
+    ctx.fillStyle = 'rgba(24, 30, 46, 0.92)';
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(18, 38, 112, 26, 7);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '600 12px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('📖 Codex [C]', 74, 51);
+    ctx.restore();
   },
+
 
   serialize(now = performance.now()) {
     return {
