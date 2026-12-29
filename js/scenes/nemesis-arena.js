@@ -121,6 +121,8 @@ const nemesis = {
   popupRendered: false,
   pendingClassMut: null,
   pendingTeamMut: null,
+  classReason: '',
+  teamReason: '',
   boonChoices: [],
   boons: [],
   classMuts: [],
@@ -132,6 +134,7 @@ const nemesis = {
   particles: [],
   fallingEntities: [],
   seenArcIds: new Set(),
+  stats: { fireDmg: 0, waterDmg: 0, earthDmg: 0, closeHits: 0, farHits: 0, firstKillRole: null },
   lastUpdateAt: 0,
   nextId: 1
 };
@@ -255,6 +258,8 @@ function setupRound(scene) {
   nemesis.particles = [];
   nemesis.fallingEntities = [];
   nemesis.seenArcIds.clear();
+  nemesis.stats = { fireDmg: 0, waterDmg: 0, earthDmg: 0, closeHits: 0, farHits: 0, firstKillRole: null };
+
   nemesis.traps = BASE_TRAPS.map((t) => ({ ...t }));
   scene.obstacles = PILLARS.map((p) => ({ x: p.x, y: p.y, radius: p.radius, kind: 'pillar' }));
 
@@ -399,6 +404,61 @@ window.addEventListener('pointerdown', (e) => {
   }
 }, true);
 
+function pickReactiveClassMutation() {
+  const free = CLASS_MUTS.filter((m) => !hasClassMut(m.id));
+  if (!free.length) return { mut: null, reason: '' };
+
+  const s = nemesis.stats;
+  const totalRangedEl = s.fireDmg + s.waterDmg;
+  const candidates = [];
+
+  if (s.farHits > s.closeHits + 2) {
+    candidates.push({ id: 'tank_magnet', reason: 'Adapted to your long-range kiting' });
+  }
+  if (totalRangedEl >= Math.max(4, s.earthDmg * 1.3)) {
+    candidates.push({ id: 'art_fan', reason: 'Adapted to your ranged elemental barrage' });
+  }
+  if (s.earthDmg >= 3 || state.walls.size > 0 || state.shields.size > 0) {
+    candidates.push({ id: 'tac_chain', reason: 'Adapted to your defensive walls & shields' });
+  }
+  if (s.closeHits >= s.farHits) {
+    candidates.push({ id: 'ass_mine', reason: 'Adapted to your close-range aggression' });
+  }
+
+  for (const c of candidates) {
+    const found = free.find((m) => m.id === c.id);
+    if (found) return { mut: found, reason: c.reason };
+  }
+  return {
+    mut: free[Math.floor(Math.random() * free.length)],
+    reason: 'Adapted to your overall combat style'
+  };
+}
+
+function pickReactiveTeamMutation() {
+  const free = TEAM_MUTS.filter((m) => !hasTeamMut(m.id));
+  if (!free.length) return { mut: null, reason: '' };
+
+  const first = nemesis.stats.firstKillRole;
+  const candidates = [];
+  if (first === 'artillery') {
+    candidates.push({ id: 'phalanx', reason: 'Sniper fell first — Bastion now guards him' });
+  }
+  if (first === 'tactician' || first === 'assassin') {
+    candidates.push({ id: 'trap_dash', reason: 'Ambushers fell early — coordinating snare dives' });
+  }
+  candidates.push({ id: 'hive_focus', reason: 'Squad rallied to focus high-threat targets' });
+
+  for (const c of candidates) {
+    const found = free.find((m) => m.id === c.id);
+    if (found) return { mut: found, reason: c.reason };
+  }
+  return {
+    mut: free[Math.floor(Math.random() * free.length)],
+    reason: 'Squad coordinated new battle tactics'
+  };
+}
+
 function renderVictoryPopup() {
   const modal = ensureVictoryModal();
   if (!nemesis.awaitingBoon || state.activeSceneId !== 'nemesis-arena') { hideVictoryPopup(); return; }
@@ -408,17 +468,21 @@ function renderVictoryPopup() {
   const mutHtml = [
     nemesis.pendingClassMut
       ? `<div style="background:rgba(88,28,135,0.24);border:1px solid #7e22ce;border-radius:8px;padding:10px 12px;margin-bottom:8px;font-size:12.5px;">
-          <span style="background:#7e22ce;color:#fff;font-size:10px;font-weight:800;padding:2px 6px;border-radius:4px;margin-right:6px;">CLASS MUTATION</span>
-          <strong>${nemesis.pendingClassMut.title}</strong>
-          <div style="color:#d8b4fe;margin-top:3px;">+ ${nemesis.pendingClassMut.pro}</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;">
+            <div><span style="background:#7e22ce;color:#fff;font-size:10px;font-weight:800;padding:2px 6px;border-radius:4px;margin-right:6px;">CLASS MUTATION</span><strong>${nemesis.pendingClassMut.title}</strong></div>
+            <span style="color:#facc15;font-size:11px;font-weight:600;">⚡ ${nemesis.classReason}</span>
+          </div>
+          <div style="color:#d8b4fe;">+ ${nemesis.pendingClassMut.pro}</div>
           <div style="color:#4ade80;">− Weakness: ${nemesis.pendingClassMut.con}</div>
         </div>`
       : '',
     nemesis.pendingTeamMut
       ? `<div style="background:rgba(88,28,135,0.24);border:1px solid #7e22ce;border-radius:8px;padding:10px 12px;margin-bottom:8px;font-size:12.5px;">
-          <span style="background:#7e22ce;color:#fff;font-size:10px;font-weight:800;padding:2px 6px;border-radius:4px;margin-right:6px;">SQUAD TACTIC</span>
-          <strong>${nemesis.pendingTeamMut.title}</strong>
-          <div style="color:#d8b4fe;margin-top:3px;">+ ${nemesis.pendingTeamMut.pro}</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;">
+            <div><span style="background:#7e22ce;color:#fff;font-size:10px;font-weight:800;padding:2px 6px;border-radius:4px;margin-right:6px;">SQUAD TACTIC</span><strong>${nemesis.pendingTeamMut.title}</strong></div>
+            <span style="color:#facc15;font-size:11px;font-weight:600;">⚡ ${nemesis.teamReason}</span>
+          </div>
+          <div style="color:#d8b4fe;">+ ${nemesis.pendingTeamMut.pro}</div>
           <div style="color:#4ade80;">− Weakness: ${nemesis.pendingTeamMut.con}</div>
         </div>`
       : ''
@@ -439,7 +503,7 @@ function renderVictoryPopup() {
     <div style="background:#181d2c;border:1px solid #334155;border-radius:12px;padding:20px;width:min(780px,100%);box-shadow:0 16px 48px rgba(0,0,0,0.75);">
       <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #283149;padding-bottom:10px;margin-bottom:12px;">
         <h2 style="font-size:18px;color:#f8fafc;">Round ${nemesis.round} Cleared!</h2>
-        <span style="font-size:12px;color:#94a3b8;">Nemesis System adapted the enemy squad</span>
+        <span style="font-size:12px;color:#94a3b8;">Nemesis System analyzed your tactics</span>
       </div>
       ${mutHtml}
       <div style="font-size:13px;font-weight:700;margin:10px 0 8px;color:#e2e8f0;">Choose a Chaos Boon (Buff + Trade-off):</div>
@@ -454,6 +518,27 @@ function renderVictoryPopup() {
   }
 }
 
+function triggerVictoryState() {
+  nemesis.awaitingBoon = true;
+  nemesis.popupRendered = false;
+
+  const classPick = pickReactiveClassMutation();
+  nemesis.pendingClassMut = classPick.mut;
+  nemesis.classReason = classPick.reason;
+  if (classPick.mut) nemesis.classMuts.push(classPick.mut);
+
+  const teamPick = pickReactiveTeamMutation();
+  nemesis.pendingTeamMut = teamPick.mut;
+  nemesis.teamReason = teamPick.reason;
+  if (teamPick.mut) nemesis.teamMuts.push(teamPick.mut);
+
+  const pool = BOONS.filter((b) => !hasBoon(b.id));
+  const source = pool.length >= 3 ? pool : BOONS;
+  nemesis.boonChoices = [...source].sort(() => Math.random() - 0.5).slice(0, 3);
+  renderVictoryPopup();
+}
+
+
 export function selectNemesisBoon(boonId) {
   if (!nemesis.awaitingBoon) return false;
   if (state.hostConn) {
@@ -465,21 +550,6 @@ export function selectNemesisBoon(boonId) {
   nemesis.round += 1;
   setupRound(nemesisArenaScene);
   return true;
-}
-
-function triggerVictoryState() {
-  nemesis.awaitingBoon = true;
-  nemesis.popupRendered = false;
-  nemesis.pendingClassMut = null;
-  nemesis.pendingTeamMut = null;
-  const freeClass = CLASS_MUTS.filter((m) => !hasClassMut(m.id));
-  if (freeClass.length) { const p = freeClass[Math.floor(Math.random() * freeClass.length)]; nemesis.classMuts.push(p); nemesis.pendingClassMut = p; }
-  const freeTeam = TEAM_MUTS.filter((m) => !hasTeamMut(m.id));
-  if (freeTeam.length) { const p = freeTeam[Math.floor(Math.random() * freeTeam.length)]; nemesis.teamMuts.push(p); nemesis.pendingTeamMut = p; }
-  const pool = BOONS.filter((b) => !hasBoon(b.id));
-  const source = pool.length >= 3 ? pool : BOONS;
-  nemesis.boonChoices = [...source].sort(() => Math.random() - 0.5).slice(0, 3);
-  renderVictoryPopup();
 }
 
 function damagePlayer(player, amount, now, label = null) {
@@ -608,6 +678,16 @@ export const nemesisArenaScene = {
     if (hasTeamMut('hive_focus')) dmg += 1;
 
     const dealt = Math.max(1, Math.round(dmg));
+     if (el === 'fire') nemesis.stats.fireDmg += dealt;
+      else if (el === 'water') nemesis.stats.waterDmg += dealt;
+      else if (el === 'earth') nemesis.stats.earthDmg += dealt;
+
+      const attacker = proj?.ownerId ? state.players.get(proj.ownerId) : Array.from(state.players.values())[0];
+      if (attacker) {
+        const hitDist = Math.hypot(target.x - attacker.x, target.y - attacker.y);
+        if (hitDist <= 190) nemesis.stats.closeHits += 1;
+        else nemesis.stats.farHits += 1;
+      }
     target.hp = Math.max(0, target.hp - dealt);
     target.hitUntil = now + 180;
 
@@ -826,9 +906,13 @@ export const nemesisArenaScene = {
       if (hit) nemesis.projectiles.splice(i, 1);
     }
 
-    for (let i = this.targets.length - 1; i >= 0; i--) {
-      if (this.targets[i].hp <= 0) { emitSparks(this.targets[i].x, this.targets[i].y, this.targets[i].color, 16); this.targets.splice(i, 1); }
-    }
+ for (let i = this.targets.length - 1; i >= 0; i--) {
+   if (this.targets[i].hp <= 0) {
+     if (!nemesis.stats.firstKillRole) nemesis.stats.firstKillRole = this.targets[i].role;
+     emitSparks(this.targets[i].x, this.targets[i].y, this.targets[i].color, 16);
+     this.targets.splice(i, 1);
+   }
+ }
     if (this.targets.length === 0 && !nemesis.awaitingBoon) triggerVictoryState();
   },
 
