@@ -1,6 +1,9 @@
 import { PLAYER_HIT_RADIUS } from '../config.js';
 import { state } from '../state.js';
-import { SCROLL_CATALOG, isScrollLearned, learnScrollItem } from '../unlocks.js';
+import {
+  SCROLL_CATALOG, CATEGORY_DROP_RATES, getOverallDropPercent,
+  rollWeightedScrollDrops, isScrollLearned, learnScrollItem
+} from '../unlocks.js';
 import { completeActiveSceneNode } from '../world-map.js';
 
 const W = 960;
@@ -49,22 +52,33 @@ function openChestLootTablePopup() {
   const modal = ensureModal();
   const groups = Array.of('Spell', 'Trajectory', 'Element');
   const sectionsHtml = groups.map((cat) => {
+    const catPct = CATEGORY_DROP_RATES[cat];
     const items = SCROLL_CATALOG.filter((s) => s.category === cat);
     const rows = items.map((s) => {
       const learned = isScrollLearned(s);
+      const overallPct = getOverallDropPercent(s);
       return `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 10px;background:#131826;border:1px solid ${learned ? '#22c55e55' : '#263047'};border-radius:7px;font-size:12px;">
         <span>${s.icon} <strong style="color:#f8fafc;">${s.title}</strong></span>
-        <span style="font-size:11px;font-weight:700;color:${learned ? '#4ade80' : '#94a3b8'};">${learned ? 'LEARNED ✓' : 'UNLEARNED'}</span>
+        <span style="display:flex;align-items:center;gap:10px;">
+          <span style="color:#fbbf24;font-weight:700;">${overallPct}%</span>
+          <span style="font-size:11px;font-weight:700;color:${learned ? '#4ade80' : '#94a3b8'};">${learned ? 'LEARNED ✓' : 'UNLEARNED'}</span>
+        </span>
       </div>`;
     }).join('');
-    return `<div style="margin-bottom:10px;"><div style="font-size:12px;font-weight:800;color:#fbbf24;margin-bottom:5px;text-transform:uppercase;">${cat}s</div><div style="display:grid;gap:5px;">${rows}</div></div>`;
+    return `<div style="margin-bottom:12px;">
+      <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:800;color:#fbbf24;margin-bottom:5px;text-transform:uppercase;">
+        <span>${cat}s</span>
+        <span>Category Drop Chance: ${catPct}%</span>
+      </div>
+      <div style="display:grid;gap:5px;">${rows}</div>
+    </div>`;
   }).join('');
 
   modal.innerHTML = `
-    <div style="background:#181d2c;border:1px solid #334155;border-radius:12px;padding:18px;width:min(640px,100%);max-height:82vh;overflow-y:auto;box-shadow:0 18px 50px rgba(0,0,0,0.8);">
+    <div style="background:#181d2c;border:1px solid #334155;border-radius:12px;padding:18px;width:min(650px,100%);max-height:82vh;overflow-y:auto;box-shadow:0 18px 50px rgba(0,0,0,0.8);">
       <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #283149;padding-bottom:10px;margin-bottom:12px;">
         <div>
-          <h2 style="font-size:17px;color:${tr.tier.trim};">${tr.tier.name} — Possible Drops (${tr.tier.drops} Scroll${tr.tier.drops > 1 ? 's' : ''})</h2>
+          <h2 style="font-size:17px;color:${tr.tier.trim};">${tr.tier.name} — Loot Table (${tr.tier.drops} Scroll${tr.tier.drops > 1 ? 's' : ''})</h2>
           <div style="font-size:12px;color:#94a3b8;">Hold <b>[F]</b> for 1 second near the chest to open it</div>
         </div>
         <button type="button" id="trCloseLootBtn" style="padding:6px 12px;font-size:12px;">Close</button>
@@ -108,9 +122,7 @@ function openScrollLearnPopup(dropObj) {
 }
 
 function spawnChestScrolls() {
-  const unlearned = SCROLL_CATALOG.filter((s) => !isScrollLearned(s));
-  const pool = unlearned.length >= tr.tier.drops ? unlearned : SCROLL_CATALOG;
-  const chosen = [...pool].sort(() => Math.random() - 0.5).slice(0, tr.tier.drops);
+  const chosen = rollWeightedScrollDrops(tr.tier.drops);
   const offsets = tr.tier.drops === 1
     ? Array.of({ dx: 0, dy: 68 })
     : tr.tier.drops === 2
@@ -183,7 +195,7 @@ export const treasureRoomScene = {
 
   onEnter(now = performance.now()) {
     const roll = Math.random();
-    tr.tier = roll < 0.25 ? TIERS.gold : roll < 0.65 ? TIERS.silver : TIERS.bronze;
+    tr.tier = roll < 0.15 ? TIERS.gold : roll < 0.50 ? TIERS.silver : TIERS.bronze;
     tr.opened = false;
     tr.openAnim = 0;
     tr.holdProgress = 0;
