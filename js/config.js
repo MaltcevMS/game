@@ -38,11 +38,17 @@ export const SHIELD_COOLDOWN_MS = 1400;
 export const NETWORK_UPDATE_MS = 50;
 export const WORLD_UPDATE_MS = 100;
 
-export const ELEMENT_COLORS = Object.freeze({
+export const ELEMENT_COLORS = {
   fire: '#ef4444',
   water: '#3b82f6',
-  earth: '#22c55e'
-});
+  earth: '#22c55e',
+  wind: '#a7f3d0',
+  light: '#fef08a',
+  darkness: '#a855f7',
+  nature: '#16a34a',
+  plasma: '#f472b6',
+  ether: '#38bdf8'
+};
 export const ELEMENT_ORDER = Object.keys(ELEMENT_COLORS);
 
 export const MOVEMENT_KEYS = new Set([

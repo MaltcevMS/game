@@ -16,6 +16,7 @@ import { conductorBossScene } from './conductor-boss-room.js';
 import { greedyWellScene } from './greedy-well-room.js';
 import { galleryScene } from './gallery-room.js';
 import { fuseScene } from './fuse-room.js';
+import { treasureRoomScene } from './treasure-room.js';
 
 arenaScene.name = 'Lobby';
 
@@ -35,7 +36,8 @@ export const SCENES = [
   conductorBossScene,
   greedyWellScene,
   galleryScene,
-  fuseScene
+  fuseScene,
+  treasureRoomScene
 ];
 
 const SCENE_MAP = new Map(SCENES.map((scene) => [scene.id, scene]));
