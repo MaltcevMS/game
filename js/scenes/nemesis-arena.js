@@ -650,16 +650,35 @@ export const nemesisArenaScene = {
           if (hasClassMut('art_fan')) addCallout(e.x, e.y - 28, 'Fan Volley!', '#fda4af');
           for (const a of angles) spawnEnemyFireball(e.x, e.y, a, 335, 14, 2.3);
         }
-      } else if (e.role === 'assassin') {
-        const ang = computeSteerAngle(e, target.x, target.y + (e.y < target.y ? -36 : 36));
-        e.x += Math.cos(ang) * spd * dt; e.y += Math.sin(ang) * spd * dt;
+        } else if (e.role === 'assassin') {
+        if (!e.flankSide) e.flankSide = Math.random() < 0.5 ? -1 : 1;
+        const flankAngle = Math.atan2(e.y - target.y, e.x - target.x) + e.flankSide * 0.65;
+        const goalX = dist > 56 ? target.x + Math.cos(flankAngle) * 42 : target.x;
+        const goalY = dist > 56 ? target.y + Math.sin(flankAngle) * 42 : target.y;
+        const ang = computeSteerAngle(e, goalX, goalY);
+        e.x += Math.cos(ang) * spd * dt;
+        e.y += Math.sin(ang) * spd * dt;
+
+        // Close-range melee slash
+        if (e.cd2 <= 0 && dist <= e.radius + PLAYER_HIT_RADIUS + 14) {
+          e.cd2 = 1.1;
+          damagePlayer(target, 8, now, 'Slash! -8');
+          emitSparks(target.x, target.y, '#db2777', 7);
+        }
+
+        // Shadow Strike blink + optional Shadow Mine
         if (e.cd1 <= 0 && dist < 245) {
           e.cd1 = 4.0;
-          const bx = target.x + (Math.random() > 0.5 ? 38 : -38), by = target.y + (Math.random() > 0.5 ? 38 : -38);
+          const bx = target.x + (Math.random() > 0.5 ? 38 : -38);
+          const by = target.y + (Math.random() > 0.5 ? 38 : -38);
           if (!getChasmContainingCenter(bx, by, 14)) { e.x = bx; e.y = by; }
           damagePlayer(target, 14, now, hasClassMut('ass_mine') ? 'Shadow Mine! -14' : 'Shadow Strike! -14');
-          if (hasClassMut('ass_mine')) nemesis.traps.push({ x: target.x, y: target.y, w: 48, h: 48, type: 'spikes', timer: 0, active: true, temp: 3.2 });
+          emitSparks(e.x, e.y, '#f472b6', 10);
+          if (hasClassMut('ass_mine')) {
+            nemesis.traps.push({ x: target.x, y: target.y, w: 48, h: 48, type: 'spikes', timer: 0, active: true, temp: 3.2 });
+          }
         }
+
       } else if (e.role === 'tactician') {
         const solo = this.targets.length === 1;
         const gx = dist < 250 ? e.x + (e.x - target.x) : target.x;
