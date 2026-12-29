@@ -297,6 +297,95 @@ function hideVictoryPopup() {
   if (modalEl) { modalEl.hidden = true; modalEl.style.display = 'none'; }
 }
 
+let codexEl = null;
+let codexOpen = false;
+let codexTab = 'boons';
+
+function renderCodexBody(container) {
+  if (codexTab === 'boons') {
+    container.innerHTML = BOONS.map((b) => {
+      const owned = hasBoon(b.id);
+      return `<div style="background:#131724;border:1px solid ${owned ? '#fbbf24' : '#262f47'};border-radius:8px;padding:10px 12px;margin-bottom:8px;font-size:12.5px;">
+        <strong style="color:#38bdf8;display:block;margin-bottom:4px;">${b.title} ${owned ? '<span style="color:#fbbf24;font-size:11px;">(ACTIVE)</span>' : ''}</strong>
+        <div style="color:#4ade80;">+ Boon: ${b.pro}</div>
+        <div style="color:#f87171;">− Trade-off: ${b.con}</div>
+      </div>`;
+    }).join('');
+  } else if (codexTab === 'class') {
+    container.innerHTML = CLASS_MUTS.map((m) => {
+      const owned = hasClassMut(m.id);
+      return `<div style="background:#131724;border:1px solid ${owned ? '#f43f5e' : '#262f47'};border-radius:8px;padding:10px 12px;margin-bottom:8px;font-size:12.5px;">
+        <strong style="color:#38bdf8;display:block;margin-bottom:4px;">${m.title} ${owned ? '<span style="color:#f43f5e;font-size:11px;">(ACTIVE)</span>' : ''}</strong>
+        <div style="color:#c084fc;margin-bottom:2px;">+ Strength: ${m.pro}</div>
+        <div style="color:#4ade80;">− Weakness: ${m.con}</div>
+      </div>`;
+    }).join('');
+  } else {
+    container.innerHTML = TEAM_MUTS.map((m) => {
+      const owned = hasTeamMut(m.id);
+      return `<div style="background:#131724;border:1px solid ${owned ? '#a855f7' : '#262f47'};border-radius:8px;padding:10px 12px;margin-bottom:8px;font-size:12.5px;">
+        <strong style="color:#38bdf8;display:block;margin-bottom:4px;">${m.title} ${owned ? '<span style="color:#c084fc;font-size:11px;">(ACTIVE)</span>' : ''}</strong>
+        <div style="color:#c084fc;margin-bottom:2px;">+ Squad Synergy: ${m.pro}</div>
+        <div style="color:#4ade80;">− Weakness: ${m.con}</div>
+      </div>`;
+    }).join('');
+  }
+}
+
+export function setNemesisCodexOpen(open) {
+  codexOpen = Boolean(open);
+  if (!codexEl) {
+    codexEl = document.createElement('div');
+    codexEl.id = 'nemesisCodexModal';
+    codexEl.style.cssText = 'position:fixed;inset:0;z-index:65;display:none;place-items:center;padding:18px;background:rgba(8,10,15,0.84);backdrop-filter:blur(4px);';
+    document.body.appendChild(codexEl);
+  }
+  if (!codexOpen || state.activeSceneId !== 'nemesis-arena') {
+    codexEl.style.display = 'none';
+    return;
+  }
+  const tabBtn = (id, label) => `<button type="button" data-codex-tab="${id}" style="padding:6px 12px;border-radius:7px;font-size:12px;font-weight:700;cursor:pointer;border:1px solid #334155;background:${codexTab === id ? '#fbbf24' : '#1e293b'};color:${codexTab === id ? '#0f172a' : '#e2e8f0'};">${label}</button>`;
+  codexEl.innerHTML = `
+    <div style="background:#181d2c;border:1px solid #334155;border-radius:12px;padding:20px;width:min(760px,100%);max-height:82vh;overflow-y:auto;box-shadow:0 16px 48px rgba(0,0,0,0.75);">
+      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #283149;padding-bottom:10px;margin-bottom:12px;">
+        <h2 style="font-size:18px;color:#f8fafc;">Nemesis Arena Glossary & Mutations</h2>
+        <button type="button" id="nemesisCodexClose" style="padding:5px 11px;font-size:12px;">✕ Close</button>
+      </div>
+      <div style="display:flex;gap:8px;margin-bottom:12px;">
+        ${tabBtn('boons', 'Chaos Boons')}
+        ${tabBtn('class', 'Class Mutations')}
+        ${tabBtn('team', 'Squad Tactics')}
+      </div>
+      <div id="nemesisCodexBody"></div>
+    </div>
+  `;
+  renderCodexBody(codexEl.querySelector('#nemesisCodexBody'));
+  codexEl.style.display = 'grid';
+  codexEl.querySelector('#nemesisCodexClose').onclick = () => setNemesisCodexOpen(false);
+  for (const btn of codexEl.querySelectorAll('[data-codex-tab]')) {
+    btn.onclick = () => { codexTab = btn.dataset.codexTab; setNemesisCodexOpen(true); };
+  }
+}
+
+window.addEventListener('keydown', (e) => {
+  if (state.activeSceneId === 'nemesis-arena' && !state.menuOpen && e.code === 'KeyC') {
+    setNemesisCodexOpen(!codexOpen);
+  }
+});
+
+window.addEventListener('pointerdown', (e) => {
+  if (state.activeSceneId !== 'nemesis-arena' || codexOpen || nemesis.awaitingBoon) return;
+  const canvas = document.getElementById('arena');
+  if (!canvas) return;
+  const r = canvas.getBoundingClientRect();
+  const cx = ((e.clientX - r.left) * canvas.width) / r.width;
+  const cy = ((e.clientY - r.top) * canvas.height) / r.height;
+  if (cx >= ARENA_W - 126 && cx <= ARENA_W - 14 && cy >= 10 && cy <= 36) {
+    e.stopImmediatePropagation();
+    setNemesisCodexOpen(true);
+  }
+}, true);
+
 function renderVictoryPopup() {
   const modal = ensureVictoryModal();
   if (!nemesis.awaitingBoon || state.activeSceneId !== 'nemesis-arena') { hideVictoryPopup(); return; }
